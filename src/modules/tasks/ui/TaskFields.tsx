@@ -30,8 +30,8 @@ export function AssigneeField({me,scope,value,onChange,busy}:FieldProps&{scope:T
     {allowed&&resource.status==='error'&&<ErrorState message={resource.message} retry={busy?undefined:reload}/>}
     <label>مرجع حساب المسؤول<input dir="ltr" autoComplete="off" maxLength={128} value={value} disabled={busy} onChange={e=>onChange(e.target.value.trim())}/></label>
     <button className="link" type="button" disabled={busy} onClick={()=>onChange(me.user.id)}>اختيار حسابي</button>
-    {!allowed&&<p className="hint">استخدم مرجع حساب الموظف أو اختار حسابك. صلاحية دليل المستخدمين لم تتغير.</p>}
-    <p className="hint">النظام بيتحقق من نشاط الحساب وصلاحية استلام المهمة.</p>
+    {!allowed&&<p className="hint">استخدم مرجع حساب الموظف أو اختار حسابك. صلاحية دليل المستخدمين زي ما هي.</p>}
+    <p className="hint">السيستم بيتحقق من نشاط الحساب وصلاحية استلام المهمة.</p>
   </div>;
 }
 export function FamilyField({me,value,onChange,busy,contact}:FieldProps&{contact:boolean}){
@@ -51,7 +51,7 @@ export function FamilyField({me,value,onChange,busy,contact}:FieldProps&{contact
       </div>
     </>}
     <label>مرجع الأسرة<input dir="ltr" value={value} disabled={busy} autoComplete="off" maxLength={26} onChange={e=>onChange(e.target.value.trim())}/></label>
-    {contact&&<p className="hint">مهام التواصل غير متاحة للأسر اللي طلبت عدم التواصل.</p>}
+    {contact&&<p className="hint">مهام التواصل مش متاحة للأسر اللي طلبت عدم التواصل.</p>}
   </div>;
 }
 export function TeacherField({me,value,onChange,busy}:FieldProps){

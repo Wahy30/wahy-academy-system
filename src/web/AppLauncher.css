@@ -1,0 +1,81 @@
+/* صفحة الأقسام — استايل أحمد زي ما هو (4 ديسمبر 2026).
+   المقاسات بطلب أحمد: الدايرة 96 والأيقونة 56 على الديسكتوب، والدايرة 72 والأيقونة 42 على الموبايل
+   (الأصول الحالية PNG 512px، وهتتبدل SVG لما يوصلوا). */
+.launcher-shell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.launcher-shell .launcher-outlet {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.launcher-page {
+  --launcher-disc-size: 75px;
+  --launcher-image-size: 44px;
+  --launcher-inner-ring: color-mix(in srgb, var(--wahy-gold-light) 66%, transparent);
+  --launcher-active-ring: color-mix(in srgb, var(--wahy-gold) 30%, var(--wahy-gold-light));
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 32px;
+  font-family: var(--font);
+  color: var(--ink);
+  background-color: #fff;
+  background-image: radial-gradient(ellipse 62% 46% at 50% 42%, color-mix(in srgb, var(--wahy-gold-light) 26%, transparent), transparent 72%);
+}
+.launcher-shell .launcher-outlet > main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: 0; }
+.launcher-shell .launcher-page { flex: 1 1 auto; min-height: 0; }
+.launcher-content { display: grid; justify-items: center; gap: 28px; width: 100%; max-width: 1040px; margin-block-start: 6vh; }
+.launcher-heading { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.launcher-title, .launcher-hint { margin: 0; font-family: inherit; }
+.launcher-title { color: var(--wahy-primary); font-size: 22px; font-weight: 600; line-height: 1.4; }
+.launcher-hint { color: var(--muted); font-size: 13px; font-weight: 400; line-height: 1.5; }
+.launcher-grid { position: relative; isolation: isolate; display: grid; grid-template-columns: repeat(6, minmax(72px, 132px)); justify-content: center; gap: 28px 36px; width: 100%; }
+.launcher-grid::before { position: absolute; z-index: -1; inset: -36px 0; background: radial-gradient(ellipse at center, color-mix(in srgb, var(--surface) 86%, transparent), transparent 72%); pointer-events: none; content: ""; }
+.launcher-link { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 72px; color: var(--muted); font-family: inherit; font-size: 11px; font-weight: 400; line-height: 1.5; text-align: center; text-decoration: none; }
+/* الديسك الفاتح اتشال (مراجعة التصميم): الأيقونة على خلفية الصفحة مباشرة */
+.launcher-disc { position: relative; box-sizing: border-box; display: grid; flex: none; place-items: center; width: var(--launcher-disc-size); height: var(--launcher-disc-size); border: 0; border-radius: 50%; background: none; box-shadow: none; }
+.launcher-image { display: block; width: var(--launcher-image-size); height: var(--launcher-image-size); object-fit: contain; }
+.launcher-label { max-width: 100%; color: inherit; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
+.launcher-link:focus-visible { outline: none; }
+.launcher-link:focus-visible .launcher-disc { outline: 3px solid var(--brand-ring); outline-offset: 3px; }
+.launcher-link:focus-visible .launcher-disc, .launcher-link:active .launcher-disc { --launcher-outer-ring: var(--launcher-active-ring); }
+@media (max-width: 820px) { .launcher-grid { grid-template-columns: repeat(3, minmax(72px, 132px)); } }
+@media (max-width: 640px) {
+  /* أحمد: أيقونات الموبايل أكبر من الديسكتوب مش أصغر — 44px جوه دائرة 66. */
+  .launcher-page { --launcher-disc-size: 66px; --launcher-image-size: 44px; padding: 24px 18px;
+    background-image: linear-gradient(165deg, color-mix(in srgb, var(--wahy-primary) 7%, #fff), #fff 62%); }
+  .launcher-content { margin-block-start: 2vh; }
+  .launcher-label { white-space: nowrap; }
+  .launcher-content { gap: 28px; }
+  .launcher-title { font-size: 20px; }
+  .launcher-grid { grid-template-columns: repeat(3, minmax(84px, 1fr)); gap: 26px 16px; }
+  .launcher-link { font-size: 11px; }
+}
+@media (max-width: 287px) { .launcher-grid { grid-template-columns: repeat(2, minmax(72px, 1fr)); } }
+@media (hover: hover) and (pointer: fine) {
+  .launcher-link:hover .launcher-disc { --launcher-outer-ring: var(--launcher-active-ring); }
+  .launcher-link:hover .launcher-label { color: color-mix(in srgb, var(--ink) 65%, var(--launcher-accent, var(--wahy-primary))); }
+  @media (prefers-reduced-motion: no-preference) {
+    .launcher-disc { transition: transform 180ms ease-out, box-shadow 180ms ease-out; }
+    .launcher-label { transition: color 180ms ease-out; }
+    .launcher-link:hover .launcher-disc { transform: translateY(-2px) scale(1.04); }
+    .launcher-link:active .launcher-disc { transform: none; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .launcher-content { animation: launcher-enter 180ms ease-out; }
+  @keyframes launcher-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+}

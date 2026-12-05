@@ -17,11 +17,15 @@ function ctx(p:Principal=admin,db=env.DB):Ctx{
 }
 const key=(n=1)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const rows=async(t:string)=>(await env.DB.prepare('SELECT * FROM '+t+' ORDER BY id').all()).results;
-const snapshot=()=>Promise.all(['invoices','invoice_lines','invoice_issuances','payments','payment_allocations','audit_log','events'].map(rows));
+const snapshot=()=>Promise.all(['invoices','invoice_lines','invoice_issuances','payments','payment_allocations','entity_messages','audit_log','events'].map(rows));
 async function clean(){
   const name='billing_issuance_no_delete',guard=await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?1").bind(name).first<{sql:string}>();
   if(!guard)throw new Error('missing issuance delete guard');
-  await env.DB.batch([env.DB.prepare('DROP TRIGGER '+name),env.DB.prepare('DELETE FROM invoice_issuances'),env.DB.prepare(guard.sql)]);
+  // الشاتر append-only (trigger) — الاختبارات بس بتشيل الـ triggers مؤقتًا عشان تفضّي الجدول.
+  const chat=(await env.DB.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN ('entity_messages_no_update','entity_messages_no_delete')").all<{name:string;sql:string}>()).results;
+  await env.DB.batch([env.DB.prepare('DROP TRIGGER '+name),env.DB.prepare('DELETE FROM invoice_issuances'),
+    ...chat.map(t=>env.DB.prepare('DROP TRIGGER '+t.name)),env.DB.prepare('DELETE FROM entity_messages'),
+    ...chat.map(t=>env.DB.prepare(t.sql)),env.DB.prepare(guard.sql)]);
 }
 beforeEach(async()=>{await clean();await env.DB.batch(['payment_allocations','invoice_lines','payments','invoices'].map(t=>env.DB.prepare('DELETE FROM '+t)));await resetFamilies();});
 afterEach(clean);
@@ -40,12 +44,14 @@ describe('invoice issuance service only',()=>{
     const {f,body}=await fixture(),beforeAudit=await rows('audit_log'),r=await issueInvoice(ctx(owner),body);
     expect(await rows('invoices')).toMatchObject([{id:r.invoice_id,family_id:f,period_start:body.period_start,period_end:body.period_end,due_date:body.due_date,currency:'USD',subtotal:2000,discount_total:100,total:1900,status:'open',created_by:'user:u_owner'}]);
     expect(await rows('invoice_lines')).toHaveLength(2);
+    // الشاتر: صف نظام في نفس ترانزاكشن الإصدار — مستحيل يبقى فيه فاتورة بلا صف، أو صف بلا فاتورة.
+    expect(await rows('entity_messages')).toMatchObject([{entity_type:'invoice',entity_id:r.invoice_id,kind:'system',body:'تم إنشاء فاتورة',created_by:'module:billing'}]);
     for(const l of body.lines)expect(await rows('invoice_lines')).toContainEqual(expect.objectContaining({...l,invoice_id:r.invoice_id}));
     expect(await rows('invoice_issuances')).toMatchObject([{invoice_id:r.invoice_id,created_by:'user:u_owner',idempotency_key_hash:expect.stringMatching(/^[0-9a-f]{64}$/),request_hash:expect.stringMatching(/^[0-9a-f]{64}$/)}]);
     const events=(await rows('events')).filter(e=>e.name==='invoice.issued');expect(events).toHaveLength(1);expect(JSON.parse(String(events[0]!.payload_json))).toEqual({invoiceId:r.invoice_id,familyId:f});
     const old=new Set(beforeAudit.map(a=>a.id)),added=(await rows('audit_log')).filter(a=>!old.has(a.id));
     // 0140: الإصدار بقى كتابتين على invoices — الإدخال (بلا رقم) ثم تحديث حجز الرقم بالصيغة الجديدة
-    expect(added.map(a=>a.entity).sort()).toEqual(['invoice_issuances','invoice_lines','invoice_lines','invoices','invoices']);expect(JSON.stringify(added)).not.toContain(body.idempotency_key);
+    expect(added.map(a=>a.entity).sort()).toEqual(['entity_messages','invoice_issuances','invoice_lines','invoice_lines','invoices','invoices']);expect(JSON.stringify(added)).not.toContain(body.idempotency_key);
     const numbering=added.find(a=>a.entity==='invoices'&&a.action==='update');expect(numbering).toBeDefined();
     expect(JSON.parse(String(numbering!.after_json)).reference).toMatch(/^INV\/\d{4}\/\d{5}$/);
     const settled=await snapshot();expect(await issueInvoice(ctx(owner),{...body,lines:[...body.lines].reverse()})).toEqual(r);expect(await snapshot()).toEqual(settled);

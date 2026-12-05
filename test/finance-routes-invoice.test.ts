@@ -140,7 +140,7 @@ describe('INV-06 confirm', () => {
   it('issues invoice + journal + history atomically and replays the same invoice_id', async () => {
     const { draft } = await fixture(), id = await createOk(draft());
     const r = await ok<{ invoice_id: string }>(http('POST', p(id, 'confirm'), { role: 'admin', body: {} }));
-    expect(Object.keys(r)).toEqual(['invoice_id']);
+    expect(Object.keys(r)).toEqual(['invoice_id','posting_date','shifted_from']); // عقد 0161: الواجهة محتاجة تاريخ القيد والزحزحة للبانر
     const stable = await business();
     expect(await ok(http('POST', p(id, 'confirm'), { role: 'owner', body: { draft_id: id } }))).toEqual(r);
     expect(await business()).toEqual(stable);
@@ -165,7 +165,14 @@ describe('INV-06 confirm', () => {
   it('closed posting period (server Cairo today) = 409 with no invoice/journal/history; disabled source = 409', async () => {
     const { draft } = await fixture(), id = await createOk(draft());
     await closeMonth(cairoToday(new Date()).slice(0, 7));
-    await expectError(snapshot, () => http('POST', p(id, 'confirm'), { role: 'admin', body: {} }), 409, 'conflict');
+    // قرار 5 ديسمبر: الشهر المقفول مش بيرفض الفاتورة — القيد بيتزحزح. الرفض بيحصل بس لما مفيش شهر مفتوح جاهز،
+    // والرسالة بقت تفصيلية (بتسمّي الشهر المقفول وتاريخ أول فترة مفتوحة)، فمش بنقارنها بنص القاموس العام.
+    const closedBefore = await snapshot();
+    const closedRes = await http('POST', p(id, 'confirm'), { role: 'admin', body: {} });
+    const closedText = await closedRes.text();
+    expect(closedRes.status).toBe(409);
+    expect(closedText).toContain('مقفول');
+    expect(await snapshot()).toEqual(closedBefore);
     expect(await env.DB.prepare('SELECT COUNT(*) AS n FROM invoices').first('n')).toBe(0);
     const id2 = await createOk(draft({ due_date: '2026-01-08' }));
     await setSource('invoice', false);
@@ -215,5 +222,27 @@ describe('FIN-37: draft rejections name the real cause per line', () => {
   it('a valid active subscription still creates a draft', async () => {
     const { f, sub } = await fixture('USD');
     await ok(create(body(f, 'USD', sub)));
+  });
+});
+
+// قرار 5 ديسمبر: «منها N فواتير لفترات مستقبلية» — العدّ من السيرفر على نفس الفلاتر، مش من الصفحة المحمّلة.
+describe('INV list: future period line', () => {
+  it('counts only invoices whose period month is after the posting month, per currency', async () => {
+    const { draft } = await fixture();
+    const now = await createOk(draft());
+    await ok(http('POST', p(now, 'confirm'), { role: 'admin', body: {} }));
+    const fut = await createOk(draft({ period_start: '2027-01-01', period_end: '2027-02-01', due_date: '2027-01-05' }));
+    await ok(http('POST', p(fut, 'confirm'), { role: 'admin', body: {} }));
+    const list = await ok<{ future_total?: { currency: string; count: number; total: number }[] }>(http('GET', '/billing/invoices?count=1&limit=80', { role: 'admin' }));
+    expect(list.future_total).toHaveLength(1);
+    expect(list.future_total![0]).toMatchObject({ currency: 'USD', count: 1 });
+    expect(list.future_total![0]!.total).toBeGreaterThan(0);
+  });
+  it('says nothing when every invoice is in the posting month', async () => {
+    const { draft } = await fixture();
+    const id = await createOk(draft());
+    await ok(http('POST', p(id, 'confirm'), { role: 'admin', body: {} }));
+    const list = await ok<{ future_total?: unknown[] }>(http('GET', '/billing/invoices?count=1&limit=80', { role: 'admin' }));
+    expect(list.future_total).toEqual([]);
   });
 });

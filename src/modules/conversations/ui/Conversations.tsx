@@ -34,14 +34,14 @@ export function Conversations({ me, onOpenFamily }: { me: Me; onOpenFamily?: (id
     {resource.status === 'loading' && <LoadingState />}
     {resource.status === 'error' && <ErrorState message={resource.message} retry={reload} />}
     {resource.status === 'ready' && (items(resource.data).length === 0 ? <EmptyState message={view === 'awaiting' ? 'مفيش حد مستني رد.' : 'مفيش محادثات لسه.'} /> :
-      <DataTable label="المحادثات" mobileCards><thead><tr><th>ولي الأمر</th><th>آخر رسالة</th><th>مستني من</th><th>نافذة الـ24 ساعة</th><th></th></tr></thead>
+      <DataTable label="المحادثات" mobileCards><thead><tr><th>ولي الأمر</th><th>آخر رسالة</th><th>مستني من</th><th>نافذة الرد</th><th></th></tr></thead>
         <tbody>{items(resource.data).map(i => {
           const late = i.waiting_work_minutes !== null && i.waiting_work_minutes >= resource.data.sla_minutes;
           return <tr key={i.family_id} className={late ? 'convo-late' : undefined}>
             <td data-label="ولي الأمر"><NameText>{i.parent_name}</NameText>{i.escalated_at && <> <StatusBadge>اتصعّد</StatusBadge></>}</td>
             <td data-label="آخر رسالة"><bdi dir="auto">{i.last_body ?? 'رسالة ميديا'}</bdi></td>
-            <td data-label="مستني من">{i.waiting_work_minutes == null ? 'غير متاح' : `${i.waiting_work_minutes} دقيقة شغل`}{late && <> <StatusBadge>متأخر</StatusBadge></>}</td>
-            <td data-label="نافذة الـ24 ساعة">{i.window_24h_until ? formatInstant(i.window_24h_until) : 'مقفول'}</td>
+            <td data-label="مستني من">{i.waiting_work_minutes == null ? 'مش متاح' : `${i.waiting_work_minutes} دقيقة شغل`}{late && <> <StatusBadge>متأخر</StatusBadge></>}</td>
+            <td data-label="نافذة الرد">{i.window_24h_until ? formatInstant(i.window_24h_until) : 'مقفول'}</td>
             <td><button type="button" className="link" onClick={() => setOpen(i.family_id)}>فتح</button></td>
           </tr>;
         })}</tbody></DataTable>)}
@@ -78,7 +78,7 @@ export function ThreadView({ me, familyId, onClose, onOpenFamily }: { me: Me; fa
   return <section className="card convo-thread" aria-labelledby="thread-h">
     <div className="screen-heading"><div><h3 id="thread-h"><NameText>{t.family.parent_name}</NameText></h3>
       {t.phone && <bdi dir="ltr" className="hint">{t.phone}</bdi>} {t.family.contact_opt_out && <StatusBadge>عدم التواصل</StatusBadge>}
-      <p className="hint">{t.window_open ? `نافذة الـ24 ساعة مفتوحة لحد ${formatInstant(t.window?.window_72h_until && t.window.window_72h_until > (t.window.window_24h_until ?? '') ? t.window.window_72h_until : t.window?.window_24h_until)}` : 'نافذة الـ24 ساعة مقفولة: قوالب بس.'}{t.us_number && ' · رقم أمريكي: ممنوع القوالب التسويقية برّا نافذة الـ24 ساعة.'}</p></div>
+      <p className="hint">{t.window_open ? `نافذة الرد مفتوحة لحد ${formatInstant(t.window?.window_72h_until && t.window.window_72h_until > (t.window.window_24h_until ?? '') ? t.window.window_72h_until : t.window?.window_24h_until)}` : 'نافذة الرد مقفولة: قوالب بس.'}{t.us_number && ' · رقم أمريكي: ممنوع القوالب التسويقية برّا نافذة الرد.'}</p></div>
       <div className="screen-actions">{onOpenFamily && <button type="button" className="link" onClick={() => onOpenFamily(familyId)}>فتح بطاقة الأسرة</button>}<button type="button" className="link" onClick={refresh}>تحديث</button><button type="button" className="link" onClick={onClose}>قفل</button></div></div>
 
     {(t.family.priority_suggested || (writable && aiOn)) && <div className="convo-priority">
@@ -92,7 +92,7 @@ export function ThreadView({ me, familyId, onClose, onOpenFamily }: { me: Me; fa
     <ol className="convo-messages">{(t.messages ?? []).length === 0 && <li className="hint">مفيش رسايل.</li>}
       {(t.messages ?? []).map(m => <li key={m.id} className={m.direction === 'in' ? 'in' : 'out'}>
         <bdi dir="auto">{m.body ?? 'مرفق بدون نص'}</bdi>
-        <small>{formatInstant(m.at)}{m.direction === 'out' && ` · ${MESSAGE_STATUS[m.status] ?? 'غير معروف'}`}{m.category && ` · ${CATEGORY_LABELS[m.category] ?? m.category}`}{m.broadcast_id && ' · إرسال لشريحة'}{m.error_code && ` · ${blockText(m.error_code)}`}</small>
+        <small>{formatInstant(m.at)}{m.direction === 'out' && ` · ${MESSAGE_STATUS[m.status] ?? 'مش معروف'}`}{m.category && ` · ${CATEGORY_LABELS[m.category] ?? m.category}`}{m.broadcast_id && ' · إرسال لشريحة'}{m.error_code && ` · ${blockText(m.error_code)}`}</small>
       </li>)}</ol>
 
     {writable && <>
@@ -104,7 +104,7 @@ export function ThreadView({ me, familyId, onClose, onOpenFamily }: { me: Me; fa
         {usBlocked && <p className="hint" role="note">{blockText('us_marketing_block')}</p>}
         <button type="submit" disabled={busy || !t.sending_enabled || (tpl ? usBlocked || t.family.contact_opt_out : !canSendText)}>إرسال</button>
       </form>
-      {aiOn && <div className="convo-drafts"><h4>مسودات المساعد</h4><p className="hint">المساعد بيكتب مسودة بس — مفيش حاجة بتتبعت غير لما تراجعها وتدوس إرسال.</p>
+      {aiOn && <div className="convo-drafts"><h4>مسودات المساعد</h4><p className="hint">المساعد بيكتب مسودة بس. مفيش حاجة بتتبعت إلا لما تراجعها وتضغط إرسال.</p>
         <button type="button" className="link" disabled={busy} onClick={() => void act('POST', '/assistant/families/' + encodeURIComponent(familyId) + '/drafts', {}, 'اتطلبت مسودة. حدّث بعد شوية.')}>اكتبلي مسودة متابعة</button>
         {draftList.map(d => <div key={d.id} className="sales-row"><div>{d.status === 'pending' ? <span className="hint">بتتكتب…</span> : d.status === 'failed' ? <span className="hint">المساعد معرفش يكتب مسودة.</span> : <bdi dir="auto">{d.body}</bdi>}</div>
           <div className="screen-actions">{d.status === 'ready' && d.body && <button type="button" className="link" disabled={busy} onClick={() => { setTpl(''); setText(d.body ?? ''); setUsedDraft(d.id); }}>استخدمها</button>}

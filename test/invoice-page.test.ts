@@ -20,7 +20,7 @@ const at = '2026-11-15T12:00:00.000Z', now = new Date(at);
 const admin: Principal = { kind: 'user', userId: 'u_admin', role: 'admin' }, owner: Principal = { kind: 'user', userId: 'u_owner', role: 'owner' };
 const ctx = (p: Principal = admin): Ctx => ({ db: env.DB, now, auth: authorize(p, 'billing.recordPayment')!, tx: new TxImpl({ db: env.DB, module: def, actor: ('user:' + (p as { userId: string }).userId) as never, now: () => now }) });
 const run = (sql: string, ...a: unknown[]) => env.DB.prepare(sql).bind(...a).run();
-const page = (id: string, role: 'admin' | 'owner' | 'sales' = 'admin') => call(frt, 'GET', '/api/billing/invoices/' + id + '/page', { role });
+const page = (id: string, role: 'admin' | 'owner' | 'sales' | 'accountant' = 'admin') => call(frt, 'GET', '/api/billing/invoices/' + id + '/page', { role });
 
 // كل اختبار بياخد أسرة جديدة برقم مختلف: الحذف المتكرر للاشتراكات بيصطدم بـ invoice_lines المسجّلة (FK مقصود).
 let seq = 0;
@@ -234,4 +234,16 @@ it('DEF-2: سبب «إرجاع لمسودة» على الشاشة هو نفس س
   const j2 = await (await page(invoice_id)).json<Record<string, any>>();
   expect(j2.actions.return_to_draft).toMatchObject({ visible: true, allowed: true });
   expect(await firstReturnGuard(env.DB, invoice_id)).toBeNull();
+});
+
+// قرار المنسق 5 ديسمبر (تصميم، مش فتح صلاحية): المحاسب بيقرأ الفاتورة كلها بس مابيسجلش دفعات،
+// فالفعل يختفي بدل ما يظهر ويضغطه المستخدم فيرجع «الإجراء مش متاح لحسابك» (service.record بيرفض أي دور غير المالك/الإدارة).
+it('accountant reads the invoice but the record-payment action is hidden', async () => {
+  const { invoice_id } = await fixture();
+  const r = await page(invoice_id, 'accountant');
+  expect(r.status).toBe(200);
+  const j = await r.json<Record<string, any>>();
+  expect(j.actions.record_payment).toEqual({ visible: false, allowed: false });
+  expect(j.actions.preview).toEqual({ visible: true, allowed: true });
+  expect(Array.isArray(j.payments)).toBe(true);
 });

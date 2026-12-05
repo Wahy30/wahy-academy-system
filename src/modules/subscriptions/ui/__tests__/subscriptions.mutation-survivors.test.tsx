@@ -78,7 +78,9 @@ describe('Commit 1 survivor: isolated screen behavior and component gates',()=>{
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>fakeBackend(url,{lessons:[row]})));
     await render(<Lessons me={me()}/>);
     const cells=Array.from(host.querySelectorAll('tbody tr td'));
-    expect(cells[0]?.querySelector('[data-id]')?.getAttribute('data-id')).toBe(lesson.id);expect(cells[4]?.textContent).toBe('غير محدد');
+    expect(cells[0]?.querySelector('[data-id]')?.getAttribute('data-id')).toBe(lesson.id);
+    // عمود «الوقت» فيه سطر القاهرة وسطر توقيت الأسرة (غير محدد لما الأسرة مش محددة).
+    expect(cells[3]?.textContent).toContain('غير محدد');
     expect(host.querySelector('[role=alert]')).toBeNull();
   });
 

@@ -2,12 +2,14 @@ import { beforeEach, expect, it } from 'vitest';
 import { loginFull, PW, resetAuth, seedUser, send } from './support/auth-harness';
 
 beforeEach(resetAuth);
-const minimal = { ok: true, build: 'unknown' };
+// QA 4 Dec 2026: env بقى ظاهر في النداء العام كدليل إن البناء staging مش production (اسم البيئة مش سر)،
+// واللي بيفضل محمي للمالك/الأدمن هو التشخيص التفصيلي (POST /system/health-check).
+const minimal = { ok: true, env: 'staging', build: 'unknown' };
 const full = { ok: true, env: 'staging' };
 const envOverride = { APP_ENV: 'staging' } as const;
 
 // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
-it('public health returns only ok, even with a fictional invalid session', async () => {
+it('public health returns ok and env, even with a fictional invalid session', async () => {
   for (const cookie of [null, '__Host-wahy_session=fictional-invalid']) {
     const r = await send('GET', '/health', { cookie, envOverride });
     expect(r.status).toBe(200); expect(r.json).toEqual(minimal);
@@ -36,7 +38,7 @@ it.each(['sales', 'coordinator', 'marketing', 'teacher'] as const)('%s session s
   expect((await send('POST', '/system/health-check', { cookie, envOverride })).status).toBe(403);
 },120000);
 
-it('an admin awaiting MFA is not entitled to the environment', async () => {
+it('an admin awaiting MFA gets the public probe only (no protected diagnostics)', async () => {
   const u = await seedUser('admin', { totp: true });
   const pending = await send('POST', '/auth/login', { body: { username: u.username, password: PW } });
   expect(pending.status).toBe(200); expect(pending.json).toEqual({ next: 'totp' }); expect(pending.cookie).not.toBeNull();

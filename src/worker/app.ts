@@ -29,7 +29,10 @@ export interface AppOptions {
 function errorBody(code: ApiErrorBody['error']['code'], message: string, reason?: ApiErrorBody['error']['reason'], field?: string): ApiErrorBody {
   // قرار أحمد 4 Dec 2026: أي عميل API بيقرا message لازم يلاقي عربي مفهوم، مش رسالة إنجليزية داخلية.
   // الرسالة الأصلية تفضل للسجلات بس (logRejected)، والجسم بياخد نص السبب العربي من المصدر الواحد.
-  const shown = reason === undefined ? message : REASON_TEXT[reason];
+  // الرسالة المفصّلة اللي المسار بيبعتها (فيها اسم الموظف أو اسم المصدر) بتتغلب على نص القاموس العام،
+  // والقايمة بتفضل احتياطي لما الرسالة تكون كود داخلي إنجليزي. من غير كده الاسم كان بيضيع في الرد (QA 5 ديسمبر).
+  const detailed = /[\u0600-\u06FF]/.test(message ?? '');
+  const shown = reason === undefined || detailed ? message : REASON_TEXT[reason];
   return { error: reason === undefined ? { code, message: shown } : { code, message: shown, reason, ...(field === undefined ? {} : { field }) } };
 }
 

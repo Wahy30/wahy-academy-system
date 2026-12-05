@@ -49,6 +49,16 @@ export function buildRuntime(modules: ModuleImpl[]): Runtime {
     }
   }
   const names = new Set<string>();
+
+  // جداول مشتركة: وحدة بتعلن إنها بتكتب في جدول مملوك لوحدة تانية — بيتحقق بعد اكتمال الملكية.
+  const sharedWrites: { where: string; table: string; own: string[]; append: string }[] = [];
+  // دوال الإضافة المعلنة: "<module>.<name>" → الجدول اللي بتكتب فيه فعلاً (بيتحقق منه وقت البناء).
+  const appenders = new Map<string, string>();
+  for (const m of modules) for (const [name, a] of Object.entries(m.appenders ?? {})) {
+    const key = `${m.def?.name}.${name}`;
+    if (appenders.has(key)) throw new RegistrationError(`appender "${key}" already declared`);
+    appenders.set(key, a.table.toLowerCase());
+  }
   const tableOwner = new Map<string, string>();
   const routeKeys = new Set<string>();
 
@@ -69,6 +79,7 @@ export function buildRuntime(modules: ModuleImpl[]): Runtime {
       tableOwner.set(tl, d.name);
     }
 
+    for (const a of d.appends ?? []) sharedWrites.push({ where, table: a.table.toLowerCase(), own: d.tables.map((x) => x.toLowerCase()), append: a.append });
     for (const e of d.emits) if (!isEventName(e)) throw new RegistrationError(`${where}: unknown emitted event "${e}"`);
 
     for (const r of d.routes) {
@@ -122,5 +133,14 @@ export function buildRuntime(modules: ModuleImpl[]): Runtime {
       rt.every5m.push({ module: m, key: `${d.name}.${name}`, fn });
     }
   }
+  // جدول مشترك لازم يكون مملوك لوحدة تانية فعلاً (مش ملك الوحدة اللي بتعلن الكتابة فيه) — وإلا يبقى تهريب ملكية.
+  for (const w of sharedWrites) {
+    if (w.own.includes(w.table)) throw new RegistrationError(`${w.where}: table "${w.table}" is already its own; use tables, not appends`);
+    if (!tableOwner.has(w.table)) throw new RegistrationError(`${w.where}: shared table "${w.table}" is not owned by any module`);
+    const declared = appenders.get(w.append);
+    if (!declared) throw new RegistrationError(`${w.where}: appender "${w.append}" is not declared by any module`);
+    if (declared !== w.table) throw new RegistrationError(`${w.where}: appender "${w.append}" writes "${declared}", not "${w.table}"`);
+  }
+
   return rt;
 }

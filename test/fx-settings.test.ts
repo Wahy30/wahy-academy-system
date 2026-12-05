@@ -4,6 +4,7 @@ import { env } from 'cloudflare:test';
 import { listFxSources,setFxSourceEnabled,testFxSource } from '../src/modules/billing/fx-settings';
 import { runDaily } from '../src/worker/cron';
 import { module as billing } from '../src/modules/billing/module';
+import { module as chatterModule } from '../src/modules/chatter/module';
 import { buildRuntime } from '../src/worker/registry';
 import { resetFamilies } from './support/families-harness';
 import { user,sctx,rows } from './support/finance-routes';
@@ -47,7 +48,7 @@ describe('M44 fx source settings',()=>{
     await setFxSourceEnabled(ctx(),{code:'fawaz_pages',enabled:false,expected_updated_at:await stamp('fawaz_pages')});
     const urls:string[]=[];
     vi.spyOn(globalThis,'fetch').mockImplementation(async(u:RequestInfo|URL)=>{urls.push(String(u));return new Response(JSON.stringify(String(u).includes('open.er-api')?{result:'success',rates:{EGP:48}}:{usd:{egp:48}}));});
-    await runDaily({...env,APP_ENV:'staging'} as never,buildRuntime([billing]),new Date('2031-05-11T10:00:00.000Z'));
+    await runDaily({...env,APP_ENV:'staging'} as never,buildRuntime([billing,chatterModule]),new Date('2031-05-11T10:00:00.000Z'));
     expect(urls.sort()).toEqual(['https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json','https://open.er-api.com/v6/latest/USD']);
   });
 });

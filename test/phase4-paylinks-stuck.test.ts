@@ -115,9 +115,9 @@ describe('لينك دفع عالق في «بيتلغي»', () => {
     expect(await firstReturnGuard(env.DB, invoiceId)).toBeNull();
     expect((await req('POST', `/paylinks/${id}/force-close`, 'admin', { reason: 'تاني' })).status).toBe(409);
   });
-  it('نص حراسة الإرجاع بيشاور على كارت الأسرة وقسم «رابطات الدفع» (مش شاشة الفاتورة)', () => {
+  it('نص حراسة الإرجاع بيشاور على كارت الأسرة وقسم «روابط الدفع» (مش شاشة الفاتورة)', () => {
     expect(RETURN_GUARD_MESSAGES.paymentLink).toContain('كارت الأسرة');
-    expect(RETURN_GUARD_MESSAGES.paymentLink).toContain('رابطات الدفع');
+    expect(RETURN_GUARD_MESSAGES.paymentLink).toContain('روابط الدفع');
     expect(RETURN_GUARD_MESSAGES.paymentLink).not.toContain('من شاشة الفاتورة');
   });
 });

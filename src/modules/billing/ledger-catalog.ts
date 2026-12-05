@@ -3,7 +3,7 @@ import { ulid } from '../../shared/ulid';
 import { invalid,conflict } from './validation';
 import { ApiError } from '../../contracts/api';
 import type { Ctx } from './service';
-import { fields,code,ref,label,flag,ledgerAuth,guardActor,commitCatalog } from './ledger-common';
+import { fields,code,ref,label,flag,ledgerAuth,ledgerReadAuth,guardActor,commitCatalog } from './ledger-common';
 
 const TYPES=['asset','liability','equity','revenue','expense','contra_revenue'] as const;
 const CATEGORY_TYPES=['revenue','expense','contra_revenue'] as const;
@@ -100,9 +100,9 @@ export async function listCashAccounts(ctx:Ctx){
   const r=await ctx.db.prepare("SELECT id,code,number,label FROM ledger_accounts WHERE active=1 AND is_cash_type=1 AND account_type='asset' ORDER BY (number IS NULL),number,code LIMIT 100").all<{id:string;code:string;number:string|null;label:string}>();
   return {accounts:r.results.map(a=>({account_id:a.id,code:a.code,number:a.number??null,label:a.label}))};
 }
-/** M6: owner-only read of the account catalog, with the version stamp the update needs. */
+/** M6: read of the account catalog (owner + accountant per the 4-0 vote, 5 Dec 2026), with the version stamp the update needs. */
 export async function listLedgerAccounts(ctx:Ctx){
-  await ledgerAuth(ctx,true);
+  await ledgerReadAuth(ctx);
   const r=await ctx.db.prepare('SELECT id,code,number,label,account_type,active,updated_at,is_cash_type FROM ledger_accounts ORDER BY (number IS NULL),number,code LIMIT 500').all<Account>();
   return {accounts:r.results.map(a=>({account_id:a.id,code:a.code,number:a.number??null,label:a.label,account_type:a.account_type,active:a.active===1,is_cash_type:a.is_cash_type===1,updated_at:a.updated_at}))};
 }

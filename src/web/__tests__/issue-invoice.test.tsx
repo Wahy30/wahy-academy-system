@@ -3,7 +3,7 @@ import { createRoot,type Root } from 'react-dom/client';
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { ROLE_GRANTS } from '../../contracts/permissions';
 import { canOpenPage } from '../access';
-import { Navigation } from '../Navigation';
+import { SECTIONS, visibleItems } from '../shell/sections';
 import type { Me,Role } from '../api';
 import { IssueInvoice } from '../../modules/billing/ui/invoice/IssueInvoice';
 import { policy,saveDraft,confirmDraft,reviseDraft } from '../../modules/billing/ui/invoice/client';
@@ -18,12 +18,12 @@ const response=(body:unknown,status=200)=>new Response(JSON.stringify(body),{sta
 const row={id:first,child_id:'fake-child-one',family_id:family,package:{key:'m30_w2'},currency:'USD',agreed_amount:4800,start_date:'2020-01-01',end_date:null,notes:'FICTIONAL_PRIVATE'};
 const rows=[row,{...row,id:second,child_id:'fake-child-two',currency:'EGP'},{...row,id:third,child_id:'fake-child-three',agreed_amount:null}];
 const detail={family:{id:family,parent_name:'أسرة تجريبية',deleted_at:null,anonymized_at:null,merged_into_id:null},children:[{id:'fake-child-one',name:'طالب تجريبي أول'},{id:'fake-child-two',name:'طالب تجريبي ثان'},{id:'fake-child-three',name:'طالب تجريبي ثالث'}]};
-function fake(options:{policyStatus?:number;writeStatus?:number;confirmStatus?:number;uncertainConfirm?:boolean;badDraft?:boolean;holdSave?:Promise<void>;ownerOverride?:boolean;confirmCap?:number;uncertainSave?:boolean;writeMessage?:string;confirmMessage?:string;confirmCode?:string;policy?:Policy;forbiddenDraftId?:string;confirmedInitially?:boolean;seedDraft?:{id:string;input:DraftInput}}={}){
+function fake(options:{badFamilyId?:boolean;policyStatus?:number;writeStatus?:number;confirmStatus?:number;uncertainConfirm?:boolean;badDraft?:boolean;holdSave?:Promise<void>;ownerOverride?:boolean;confirmCap?:number;uncertainSave?:boolean;writeMessage?:string;confirmMessage?:string;confirmCode?:string;policy?:Policy;forbiddenDraftId?:string;confirmedInitially?:boolean;seedDraft?:{id:string;input:DraftInput}}={}){
   let facts:Facts|null=null,confirmed=!!options.confirmedInitially,policyCalls=0,saveCalls=0,revisedFacts:Facts|null=null,revisedConfirmed=false;
   return vi.fn(async(url:string,init?:RequestInit)=>{
     const u=new URL(url,'https://fictional.invalid'),method=init?.method;
     if(u.pathname==='/api/billing/invoice-discount-policy'){if(options.policyStatus===0)throw new Error('FICTIONAL_PRIVATE');policyCalls++;return options.policyStatus?response(options.policyStatus===409?{error:{code:'conflict',message:'invalid invoice discount cap'}}:{},options.policyStatus):response(policyCalls>1&&options.confirmCap!==undefined?{...capPolicy,cap_bps:options.confirmCap,standard_cap_bps:options.confirmCap}:options.policy??capPolicy);}
-    if(u.pathname==='/api/families')return response({families:[{id:family,parent_name:detail.family.parent_name}],next_cursor:null});
+    if(u.pathname==='/api/families')return response({families:[...(options.badFamilyId?[{id:'01M9PORTALTESTQA0000000001',parent_name:'QA Portal Test'}]:[]),{id:family,parent_name:detail.family.parent_name}],next_cursor:null});
     if(u.pathname==='/api/families/'+family)return response(detail);
     if(u.pathname==='/api/subscriptions')return response({subscriptions:rows});
     if(u.pathname==='/api/billing/invoice-drafts'&&method==='POST'){
@@ -75,7 +75,7 @@ it('opens a saved draft with its own period, due date, extra discount and lines 
     expect(h.textContent).toContain('تعديل مسودة فاتورة');
     const field=(label:string)=>Array.from(h.querySelectorAll('label')).find(l=>l.textContent===label)?.querySelector('input') as HTMLInputElement;
     expect(field('بداية الفترة').value).toBe(want.start);
-    expect(field('نهاية الفترة (غير شاملة)').value).toBe(want.end);
+    expect(field('نهاية الفترة (مش شاملة)').value).toBe(want.end);
     expect(field('تاريخ الاستحقاق').value).toBe(want.due);
     const extra=Array.from(h.querySelectorAll('label')).find(l=>l.textContent?.startsWith('مبلغ الخصم الإضافي')||l.textContent?.startsWith('نسبة الخصم الإضافي'))?.querySelector('input') as HTMLInputElement;
     expect(extra.value).toBe(want.extra);
@@ -103,7 +103,7 @@ it('after a revision the browser hash follows the new draft id, so a reload reop
   await act(async()=>r.render(<IssueInvoice me={actor('admin')} initialFamilyId={family} initialDraftId={draft}/>));
   expect(h.textContent).toContain('تعديل مسودة فاتورة');
   const btn=(l:string)=>Array.from(h.querySelectorAll<HTMLButtonElement>('button')).find(b=>b.textContent===l)!;
-  const reasonSel=Array.from(h.querySelectorAll('select')).find(s=>s.querySelector('option')?.textContent==='اختر السبب')!;
+  const reasonSel=Array.from(h.querySelectorAll('select')).find(s=>s.querySelector('option')?.textContent==='اختار السبب')!;
   await act(async()=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(reasonSel,'correction');reasonSel.dispatchEvent(new Event('change',{bubbles:true}));});
   await act(async()=>btn('معاينة الفاتورة').click());
   await act(async()=>btn('حفظ تعديل المسودة').click());
@@ -118,11 +118,11 @@ it('after a revision the browser hash follows the new draft id, so a reload reop
   expect(h.querySelector('.invoice-receipt')).not.toBeNull();
   expect(Array.from(h.querySelectorAll('button')).some(b=>b.textContent==='تأكيد وإصدار')).toBe(false);
   await act(async()=>r.unmount());h.remove();
-  // DRAFT-AT02: ريلود فعلي بالهاش الجديد بعد المراجعة (قبل الإصدار) بيفتح المسودة المعدّلة، من غير «المسودة لم تعد متاحة».
+  // DRAFT-AT02: ريلود فعلي بالهاش الجديد بعد المراجعة (قبل الإصدار) بيفتح المسودة المعدّلة، من غير «المسودة ما بقتش متاحة».
   vi.stubGlobal('fetch',fake({seedDraft:{id:draft,input:seed}}));
   const h3=document.createElement('div');document.body.append(h3);const r3=createRoot(h3);
   await act(async()=>r3.render(<IssueInvoice me={actor('admin')} initialFamilyId={family} initialDraftId={draft}/>));
-  await act(async()=>{const s=Array.from(h3.querySelectorAll('select')).find(x=>x.querySelector('option')?.textContent==='اختر السبب')!;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(s,'correction');s.dispatchEvent(new Event('change',{bubbles:true}));});
+  await act(async()=>{const s=Array.from(h3.querySelectorAll('select')).find(x=>x.querySelector('option')?.textContent==='اختار السبب')!;Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value')!.set!.call(s,'correction');s.dispatchEvent(new Event('change',{bubbles:true}));});
   await act(async()=>Array.from(h3.querySelectorAll<HTMLButtonElement>('button')).find(b=>b.textContent==='معاينة الفاتورة')!.click());
   await act(async()=>Array.from(h3.querySelectorAll<HTMLButtonElement>('button')).find(b=>b.textContent==='حفظ تعديل المسودة')!.click());
   expect(h3.textContent).toContain('المسودة المحفوظة');
@@ -131,7 +131,7 @@ it('after a revision the browser hash follows the new draft id, so a reload reop
   const h2=document.createElement('div');document.body.append(h2);const r2=createRoot(h2);
   await act(async()=>r2.render(<IssueInvoice me={actor('admin')} initialFamilyId={family} initialDraftId={revised}/>));
   expect(h2.textContent).toContain('تعديل مسودة فاتورة');
-  expect(h2.textContent).not.toContain('المسودة لم تعد متاحة');
+  expect(h2.textContent).not.toContain('المسودة ما بقتش متاحة');
   await act(async()=>r2.unmount());h2.remove();window.location.hash='';vi.unstubAllGlobals();
 });
 describe('sales invoice pilot',()=>{
@@ -148,7 +148,8 @@ describe('sales invoice pilot',()=>{
   const posts=(fetch:ReturnType<typeof fake>)=>fetch.mock.calls.filter(c=>c[1]?.method==='POST');
   it.each(['owner','admin','marketing','sales','coordinator','teacher'] as const)('gates invoice navigation for %s',async role=>{
     const me=actor(role),fetch=fake();vi.stubGlobal('fetch',fetch);
-    await act(async()=>root.render(<Navigation me={me} page="home" onNavigate={vi.fn()} onLogout={vi.fn()}/>));expect(Boolean(button('إصدار فاتورة'))).toBe(role==='owner'||role==='admin');expect(canOpenPage(me,'issueInvoice')).toBe(role==='owner'||role==='admin');expect(fetch).not.toHaveBeenCalled();
+    // بند «إصدار فاتورة» جوه منيو «العملاء» في شجرة الحسابات — بيظهر للمالك والأدمن بس
+    const navLabels=visibleItems(me,SECTIONS.find(s=>s.key==='accounts')!).flatMap(i=>[i.label,...(i.children??[]).map(c=>c.label)]);expect(navLabels.includes('إصدار فاتورة')).toBe(role==='owner'||role==='admin');expect(canOpenPage(me,'issueInvoice')).toBe(role==='owner'||role==='admin');expect(fetch).not.toHaveBeenCalled();
   });
   it.each(['billing.read','billing.recordPayment'])('denies missing %s before any HTTP operation',async key=>{
     const me=actor('admin');me.permissions=me.permissions.filter(p=>p!==key);const fetch=fake();vi.stubGlobal('fetch',fetch);
@@ -168,9 +169,9 @@ describe('sales invoice pilot',()=>{
   });
   it('uses server cap, refuses mixed currencies, and keeps missing amount blank',async()=>{
     const fetch=await start();expect(host.textContent).toContain('12.50%');await choose(0);expect(input('قيمة البند (USD)').value).toBe('48.00');expect(host.textContent).toContain('من الاشتراك');
-    await choose(1);expect(host.textContent).toContain('لا يمكن جمع اشتراكات بعملات مختلفة');expect(host.querySelectorAll('input[type=checkbox]:checked')).toHaveLength(1);
-    await choose(2);const amounts=Array.from(host.querySelectorAll('label')).filter(l=>l.textContent==='قيمة البند (USD)').map(l=>l.querySelector('input')!);expect(amounts.map(i=>i.value)).toEqual(['48.00','']);expect(amounts[1]?.placeholder).toBe('غير متاح');await choose(2);
-    await change(input('تاريخ الاستحقاق'),currentPeriod().end);await change(input('مبلغ الخصم الإضافي'),'7.00');await click('معاينة الفاتورة');expect(host.textContent).toContain('إجمالي الخصم يتجاوز الحد المسموح');expect(posts(fetch)).toHaveLength(0);
+    await choose(1);expect(host.textContent).toContain('مينفعش تجمع اشتراكات بعملات مختلفة');expect(host.querySelectorAll('input[type=checkbox]:checked')).toHaveLength(1);
+    await choose(2);const amounts=Array.from(host.querySelectorAll('label')).filter(l=>l.textContent==='قيمة البند (USD)').map(l=>l.querySelector('input')!);expect(amounts.map(i=>i.value)).toEqual(['48.00','']);expect(amounts[1]?.placeholder).toBe('مش متاح');await choose(2);
+    await change(input('تاريخ الاستحقاق'),currentPeriod().end);await change(input('مبلغ الخصم الإضافي'),'7.00');await click('معاينة الفاتورة');expect(host.textContent).toContain('إجمالي الخصم أكتر من الحد المسموح');expect(posts(fetch)).toHaveLength(0);
     await change(input('مبلغ الخصم الإضافي'),'6.00');await click('معاينة الفاتورة');expect(button('حفظ كمسودة')).toBeTruthy();
   });
   it('keeps the amount field focused across ordinary edits and uses the edited amount in preview',async()=>{
@@ -190,7 +191,8 @@ describe('sales invoice pilot',()=>{
   it('requires separate save and issue, shows exact persisted amounts, rejects duplicate submits and leaves a read-only receipt',async()=>{
     let release!:()=>void;const holdSave=new Promise<void>(resolve=>{release=resolve;}),fetch=fake({holdSave});await prepared(fetch);expect(posts(fetch)).toHaveLength(0);expect(button('تأكيد وإصدار')).toBeUndefined();
     await act(async()=>{button('حفظ كمسودة').click();button('حفظ كمسودة').click();});expect(posts(fetch)).toHaveLength(1);expect(button('حفظ كمسودة').disabled).toBe(true);expect(button('رجوع للتعديل').disabled).toBe(true);
-    await act(async()=>release());expect(button('تأكيد وإصدار')).toBeTruthy();expect(host.textContent).toContain(moneyText(4800,'USD'));expect(host.textContent).toContain(moneyText(0,'USD'));expect(host.textContent).toContain('تاريخ الاستحقاق');expect(host.textContent).toContain('لا يمكن تعديلها');expect(host.textContent).toContain('صافي البند');expect(posts(fetch)).toHaveLength(1);
+    await act(async()=>release());expect(button('تأكيد وإصدار')).toBeTruthy();expect(host.textContent).toContain(moneyText(4800,'USD'));// QA 5 ديسمبر (E2/P4): صف الخصم الصفري مبيتعرضش خلاص
+expect(host.textContent).not.toContain(moneyText(0,'USD'));expect(host.textContent).toContain('تاريخ الاستحقاق');expect(host.textContent).toContain('مينفعش تتعدّل');expect(host.textContent).toContain('صافي البند');expect(posts(fetch)).toHaveLength(1);
     await act(async()=>{button('تأكيد وإصدار').click();button('تأكيد وإصدار').click();});expect(posts(fetch)).toHaveLength(2);expect(host.querySelector('.invoice-receipt')).not.toBeNull();expect(host.querySelector('input')).toBeNull();expect(button('تأكيد وإصدار')).toBeUndefined();expect(host.textContent).toContain('ليس إيصال سداد');
   });
   it('retries a lost create acknowledgement with exactly the same UUID and facts, without an automatic retry',async()=>{
@@ -226,7 +228,7 @@ describe('sales invoice pilot',()=>{
     const fetch=await prepared(fake({confirmStatus:409,confirmMessage}));await click('حفظ كمسودة');await click('تأكيد وإصدار');expect(host.textContent).toContain('النظام مش بيحدد سبب التعارض بدقة');expect(host.textContent).not.toContain('فترة متداخلة');expect(host.textContent).not.toContain('بيانات إعادة الحفظ أو الحساب مختلفة');expect(host.textContent).not.toContain('FICTIONAL_PRIVATE');expect(host.querySelector('.invoice-receipt')).toBeNull();expect(posts(fetch)).toHaveLength(2);
   });
   it('renders the exact neutral Arabic confirmation conflict for an unknown server detail without leaking it',async()=>{
-    const raw='FICTIONAL_PRIVATE_UNKNOWN_409',fetch=await prepared(fake({confirmStatus:409,confirmMessage:raw}));await click('حفظ كمسودة');await click('تأكيد وإصدار');expect(host.querySelector('.invoice-state[role=alert]')?.textContent).toBe('تعذر إكمال العملية بسبب تعارض في السجل. راجع حالة المسودة والفترة المحاسبية؛ النظام مش بيحدد سبب التعارض بدقة.');expect(host.textContent).not.toContain(raw);expect(host.querySelector('.invoice-receipt')).toBeNull();expect(posts(fetch)).toHaveLength(2);
+    const raw='FICTIONAL_PRIVATE_UNKNOWN_409',fetch=await prepared(fake({confirmStatus:409,confirmMessage:raw}));await click('حفظ كمسودة');await click('تأكيد وإصدار');expect(host.querySelector('.invoice-state[role=alert]')?.textContent).toBe('تعذر إكمال العملية بسبب تعارض في السجل. راجع حالة المسودة والفترة المحاسبية. النظام مش بيحدد سبب التعارض بدقة.');expect(host.textContent).not.toContain(raw);expect(host.querySelector('.invoice-receipt')).toBeNull();expect(posts(fetch)).toHaveLength(2);
   });
   it('requires actual conflict code and status for the allowlisted overlap message',async()=>{
     const fetch=await prepared(fake({confirmStatus:409,confirmCode:'validation',confirmMessage:'invoice period already issued'}));await click('حفظ كمسودة');await click('تأكيد وإصدار');expect(host.textContent).toContain('النظام مش بيحدد سبب التعارض بدقة');expect(host.textContent).not.toContain('فترة متداخلة');
@@ -242,31 +244,31 @@ describe('sales invoice pilot',()=>{
   });
   it('editing a saved draft locks the period inputs and a blocked preview says why',async()=>{
     await prepared(fake());await click('حفظ كمسودة');await click('تعديل المسودة');
-    const start=input('بداية الفترة'),end=input('نهاية الفترة (غير شاملة)');
+    const start=input('بداية الفترة'),end=input('نهاية الفترة (مش شاملة)');
     expect(start.disabled).toBe(true);expect(end.disabled).toBe(true);
     await click('معاينة الفاتورة');
     expect(host.querySelector('[role=alert]')?.textContent).toContain('سبب');
   });
   it('blocks writes after uncertain confirmation and recovers only by reading saved status',async()=>{
-    const fetch=await prepared(fake({uncertainConfirm:true}));await click('حفظ كمسودة');await click('تأكيد وإصدار');expect(host.textContent).toContain('نتيجة العملية غير مؤكدة');expect(button('تأكيد وإصدار').disabled).toBe(true);await click('مراجعة حالة المسودة من النظام');expect(host.querySelector('.invoice-receipt')).not.toBeNull();expect(posts(fetch)).toHaveLength(2);
+    const fetch=await prepared(fake({uncertainConfirm:true}));await click('حفظ كمسودة');await click('تأكيد وإصدار');expect(host.textContent).toContain('نتيجة العملية مش مؤكدة');expect(button('تأكيد وإصدار').disabled).toBe(true);await click('مراجعة حالة المسودة من النظام');expect(host.querySelector('.invoice-receipt')).not.toBeNull();expect(posts(fetch)).toHaveLength(2);
   });
   it('blocks sales even with the record-payment grant and a forged read grant, including direct writes',async()=>{
     const me=actor('sales'),fetch=fake();expect(me.permissions).toContain('billing.recordPayment');me.permissions.push('billing.read');vi.stubGlobal('fetch',fetch);
-    await act(async()=>root.render(<Navigation me={me} page="home" onNavigate={vi.fn()} onLogout={vi.fn()}/>));expect(button('إصدار فاتورة')).toBeUndefined();
+    const navLabels=visibleItems(me,SECTIONS.find(s=>s.key==='accounts')!).flatMap(i=>[i.label,...(i.children??[]).map(c=>c.label)]);expect(navLabels).not.toContain('إصدار فاتورة');
     await act(async()=>root.render(<IssueInvoice me={me}/>));expect(host.querySelector('.invoice-unavailable')).not.toBeNull();expect(button('حفظ كمسودة')).toBeUndefined();expect(button('تأكيد وإصدار')).toBeUndefined();
     const signal=new AbortController().signal;await expect(saveDraft(me,{} as DraftInput,capPolicy,uuid1,signal)).rejects.toMatchObject({status:403});await expect(confirmDraft(me,{} as DraftView,signal)).rejects.toMatchObject({status:403});expect(fetch).not.toHaveBeenCalled();
   });
   it('requires due date and rejects equal or reversed period before preview',async()=>{
     const fetch=await start();await choose(0);const due=input('تاريخ الاستحقاق');expect(due.required).toBe(true);expect(due.value).toBe('');await click('معاينة الفاتورة');expect(host.textContent).toContain('تاريخ الاستحقاق إجباري');expect(button('حفظ كمسودة')).toBeUndefined();
-    await change(due,currentPeriod().end);await change(input('نهاية الفترة (غير شاملة)'),currentPeriod().start);await click('معاينة الفاتورة');expect(host.textContent).toContain('نهاية الفترة يجب أن تكون بعد البداية');expect(button('حفظ كمسودة')).toBeUndefined();await change(input('نهاية الفترة (غير شاملة)'),'2019-01-01');await click('معاينة الفاتورة');expect(host.textContent).toContain('نهاية الفترة يجب أن تكون بعد البداية');expect(posts(fetch)).toHaveLength(0);
+    await change(due,currentPeriod().end);await change(input('نهاية الفترة (مش شاملة)'),currentPeriod().start);await click('معاينة الفاتورة');expect(host.textContent).toContain('نهاية الفترة لازم تكون بعد البداية');expect(button('حفظ كمسودة')).toBeUndefined();await change(input('نهاية الفترة (مش شاملة)'),'2019-01-01');await click('معاينة الفاتورة');expect(host.textContent).toContain('نهاية الفترة لازم تكون بعد البداية');expect(posts(fetch)).toHaveLength(0);
   });
   it('rejects impossible ISO dates at the adapter validation boundary',()=>{
     const p:DraftInput={family_id:family,period_start:'2026-11-01',period_end:'2026-12-01',due_date:'2026-02-30',currency:'USD',discount:{mode:'amount',value:0},lines:[{subscription_id:first,currency:'USD',amount:4800,discount:{mode:'amount',value:0}}]};
-    for(const date of ['', '2026-02-30','2026-2-01','2026-13-01'])expect(preview({...p,due_date:date},capPolicy)).toMatchObject({ok:false,message:'تاريخ الاستحقاق إجباري ويجب أن يكون تاريخًا صالحًا.'});
+    for(const date of ['', '2026-02-30','2026-2-01','2026-13-01'])expect(preview({...p,due_date:date},capPolicy)).toMatchObject({ok:false,message:'تاريخ الاستحقاق إجباري ولازم يكون تاريخ صحيح.'});
     expect(preview({...p,due_date:'2026-12-01',period_end:p.period_start},capPolicy).ok).toBe(false);
   });
   it('blocks an owner-override draft for admin without a confirm POST',async()=>{
-    const fetch=await prepared(fake({ownerOverride:true}));await click('حفظ كمسودة');expect(host.textContent).toContain('لا يمكن للإدارة تأكيدها');expect(button('تأكيد وإصدار').disabled).toBe(true);await click('تأكيد وإصدار');expect(posts(fetch)).toHaveLength(1);
+    const fetch=await prepared(fake({ownerOverride:true}));await click('حفظ كمسودة');expect(host.textContent).toContain('الإدارة مش بتقدر تأكدها');expect(button('تأكيد وإصدار').disabled).toBe(true);await click('تأكيد وإصدار');expect(posts(fetch)).toHaveLength(1);
   });
   // Gemini 127/128/129: نصوص الخصم والبند الموحدة — نوع/مبلغ، قيمة البند بدل السعر المتفق عليه، ونص الحد المختصر.
 it('discount and line wording: «نوع/مبلغ …», unified «قيمة البند», short cap note',async()=>{
@@ -285,7 +287,7 @@ it('discount and line wording: «نوع/مبلغ …», unified «قيمة ال�
   expect(labels).toContain('مبلغ الخصم الإضافي');
 });
 it('rechecks current actor cap before confirming and blocks a newly excessive discount',async()=>{
-    const fetch=await start(fake({confirmCap:500}));await choose(0);await change(input('تاريخ الاستحقاق'),currentPeriod().end);await change(input('مبلغ الخصم الإضافي'),'6.00');await click('معاينة الفاتورة');await click('حفظ كمسودة');await click('تأكيد وإصدار');expect(host.textContent).toContain('إجمالي الخصم يتجاوز الحد المسموح للحساب الحالي');expect(posts(fetch)).toHaveLength(1);expect(host.querySelector('.invoice-receipt')).toBeNull();
+    const fetch=await start(fake({confirmCap:500}));await choose(0);await change(input('تاريخ الاستحقاق'),currentPeriod().end);await change(input('مبلغ الخصم الإضافي'),'6.00');await click('معاينة الفاتورة');await click('حفظ كمسودة');await click('تأكيد وإصدار');expect(host.textContent).toContain('إجمالي الخصم أكتر من الحد المسموح للحساب الحالي');expect(posts(fetch)).toHaveLength(1);expect(host.querySelector('.invoice-receipt')).toBeNull();
   });
   it('maps a server confirmation 400 to safe discount validation, not an overlap conflict',async()=>{
     const fetch=await prepared(fake({confirmStatus:400}));await click('حفظ كمسودة');await click('تأكيد وإصدار');expect(host.textContent).toContain('حد الخصم المسموح للحساب الحالي');expect(host.textContent).not.toContain('فترة متداخلة');expect(host.textContent).not.toContain('FICTIONAL_PRIVATE');expect(host.querySelector('.invoice-receipt')).toBeNull();expect(posts(fetch)).toHaveLength(2);
@@ -295,7 +297,7 @@ it('rechecks current actor cap before confirming and blocks a newly excessive di
     const result=preview(p,owner);expect(result.ok).toBe(true);if(!result.ok)throw Error('Expected valid preview');
     expect(result.facts.lines.map(l=>[l.subscription_id,l.line_discount,l.invoice_discount])).toEqual([[first,51,50],[third,0,10]]);expect([result.facts.subtotal,result.facts.discount_total,result.facts.total]).toEqual([304,111,193]);
     const view:DraftView={...result.facts,id:draft,status:'draft',version:1,invoice_id:null,standard_cap_bps:1250,owner_override:1};
-    expect(confirmationProblem(view,owner)).toBeNull();expect(confirmationProblem(view,capPolicy)).toContain('يتجاوز الحد');expect(confirmationProblem(view,{...capPolicy,cap_bps:9000,standard_cap_bps:9000})).toContain('لا يمكن للإدارة تأكيدها');
+    expect(confirmationProblem(view,owner)).toBeNull();expect(confirmationProblem(view,capPolicy)).toContain('أكتر من الحد');expect(confirmationProblem(view,{...capPolicy,cap_bps:9000,standard_cap_bps:9000})).toContain('الإدارة مش بتقدر تأكدها');
     expect(decimalMinor('0.01')).toBe(1);expect(decimalMinor('-0')).toBeNull();expect(decimalMinor('1.001')).toBeNull();expect(preview({...p,lines:[{...p.lines[0]!,amount:1.5}]},owner).ok).toBe(false);
   });
   it('keeps Cairo month, exact minor units, aggregate cap and currency rules explicit',()=>{
@@ -415,7 +417,7 @@ describe('invoice local drafts (UX ask 2: refresh never loses half-written work)
     localStorage.setItem(draftKey,JSON.stringify({v:1,at:new Date().toISOString(),period:{start:'2020-01-01',end:'2020-02-01'},due:'2020-02-10',edits:{},mode:'amount',discount:'0',saved:{id:'01ARZ3NDEKTSV4RRFFQ69G5FZZ',facts:{}},editing:false})); // مُعرّف بصيغة صحيحة بس مش موجود على الخادم (404)
     await start();await click('اختيار الأسرة');
     await act(async()=>{await new Promise(r=>setTimeout(r,30));}); // قراءة المسودة الميتة بترجع 404
-    expect(host.textContent).toContain('لم تعد متاحة');
+    expect(host.textContent).toContain('ما بقتش متاحة');
     expect(localStorage.getItem(draftKey)).toBeNull();
     expect(button('معاينة الفاتورة')).toBeTruthy(); // فورم نضيف مش شاشة عالقة
   });
@@ -424,7 +426,7 @@ describe('invoice local drafts (UX ask 2: refresh never loses half-written work)
     await start(fake({forbiddenDraftId:'01ARZ3NDEKTSV4RRFFQ69G5FZZ'}));await click('اختيار الأسرة');
     await act(async()=>{await new Promise(r=>setTimeout(r,30));});
     expect(localStorage.getItem(draftKey)).not.toBeNull(); // المسودة بتفضل
-    expect(host.textContent).not.toContain('لم تعد متاحة'); // مفيش مسح ولا فورم فاضي
+    expect(host.textContent).not.toContain('ما بقتش متاحة'); // مفيش مسح ولا فورم فاضي
     expect(host.querySelector('[role=alert]')).toBeTruthy(); // خطأ القراءة ظاهر
   });
   it('a draft confirmed elsewhere ends on an already-issued screen, never a blank form (A1a: duplicate-invoice guard)',async()=>{
@@ -462,4 +464,15 @@ describe('invoice local drafts (UX ask 2: refresh never loses half-written work)
     const stored=JSON.parse(localStorage.getItem(draftKey)??'null');expect(stored?.saved?.id).toBe(draft);
     expect(fetch.mock.calls.filter(c=>c[1]?.method==='POST')).toHaveLength(2); // حفظ + تأكيد بس — مفيش مسودة تانية اتخلقت بعد الريفريش
   });
+});
+
+// QA 5 ديسمبر: أسرة واحدة في الستيدج معرّفها مش ULID (صف اختبار) كانت بتخلي شاشة إصدار الفاتورة «غير متاحة» للمالك كله.
+it('صف أسرة بمعرّف غير صالح بيتشال من الاختيار ومش بيسقّط الشاشة',async()=>{
+  localStorage.clear();vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('crypto',{randomUUID:vi.fn().mockReturnValue(uuid1)});
+  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+  vi.stubGlobal('fetch',fake({badFamilyId:true}));
+  await act(async()=>root.render(<IssueInvoice me={actor('admin')}/>));
+  expect(host.textContent).not.toContain('غير متاحة');
+  expect(host.textContent).toContain(detail.family.parent_name);
+  await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();
 });

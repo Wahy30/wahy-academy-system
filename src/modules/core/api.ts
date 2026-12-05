@@ -20,7 +20,8 @@ export const health: RouteHandler = async (c) => {
   const ok = row?.ok === 1;
   // الـ commit الحالي (short sha) بيتحط وقت الـ deploy من package.json؛ نص عادي، مفيش أسرار. مش متحط ← 'unknown'.
   const build = /^[0-9a-f]{7,40}$/.test(c.env.BUILD_SHA ?? '') ? c.env.BUILD_SHA : 'unknown';
-  return c.json(p?.kind === 'user' && (p.role === 'owner' || p.role === 'admin') ? { ok, env: c.env.APP_ENV, build } : { ok, build });
+  // QA 4 Dec 2026: الـQA بتستخدم env كدليل إن البناء staging مش production، فبقى ظاهر لكل نداء (اسم البيئة مش سر).
+  return c.json({ ok, env: c.env.APP_ENV, build });
 };
 
 /** POST /api/system/health-check — system.health: audited D1 probe for authorized principals. */
@@ -130,7 +131,7 @@ export const usersList: RouteHandler = async (c) => c.json({ users: await listUs
 // t22 audit: a service token with users.manage must never create or manage OWNER accounts (token theft = owner takeover).
 const requireHumanForOwner = async (c: Parameters<RouteHandler>[0], targetId?: string, bodyRole?: unknown) => {
   if (c.var.principal?.kind === 'user') return;
-  const role = bodyRole ?? (targetId ? (await c.env.DB.prepare('SELECT role FROM users WHERE id = ?1 AND deleted_at IS NULL').bind(targetId).first<{ role: string }>())?.role : undefined);
+  const role = bodyRole ?? (targetId ? (await c.env.DB.prepare('SELECT COALESCE(role_key, role) AS role FROM users WHERE id = ?1 AND deleted_at IS NULL').bind(targetId).first<{ role: string }>())?.role : undefined);
   if (role === 'owner') throw new ApiError('forbidden', 'owner accounts require a signed-in user, not a service token');
 };
 export const usersCreate: RouteHandler = async (c) => {

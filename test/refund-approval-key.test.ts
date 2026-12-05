@@ -6,7 +6,7 @@ import { authorize } from '../src/worker/rbac';
 import { TxImpl } from '../src/worker/tx';
 import { def } from '../src/modules/billing/module';
 import { record,type Ctx } from '../src/modules/billing/service';
-import { createRefundApproval,REFUND_ENABLE_KEY } from '../src/modules/billing/refunds';
+import { createRefundApproval,recordRefund,REFUND_ENABLE_KEY } from '../src/modules/billing/refunds';
 import { setFinancialSourceActive } from '../src/modules/billing/ledger-catalog';
 import { ulid } from '../src/shared/ulid';
 import { createCard,resetFamilies } from './support/families-harness';
@@ -48,4 +48,20 @@ it('retry after timeout with the same mount key returns the same approval; a fre
   expect(second.approval_id).not.toBe(first.approval_id);
   // وحارس التغطية بيقبض لو الفتحة الجديدة هتتجاوز الغطاء.
   await expect(createRefundApproval(ctx(),{...body,amount:600,idempotency_key:crypto.randomUUID(),allocations:[{allocation_id:allocations[0]!.id,amount:600}]})).rejects.toMatchObject({code:'conflict'});
+},120000);
+
+it('المرتجع ينفّذه نفس الموظف المسمّى وبنفس مفتاح الموافقة — والرسالة تقول اسمه',async()=>{
+  await setup();
+  const {paymentId,allocations}=await legacyPayment();
+  const key=crypto.randomUUID();
+  const appr=await createRefundApproval(ctx(),{payment_id:paymentId,amount:300,currency:'USD',reason_code:'service_cancelled',requester_user_id:'u_admin',idempotency_key:key,allocations:[{allocation_id:allocations[0]!.id,amount:300}]});
+  // منفّذ مختلف عن المسمّى: سبب منفصل ورسالة فيها الاسم
+  const admin:Principal={kind:'user',userId:'u_admin',role:'admin'};
+  let msg='';
+  try{await recordRefund(ctx(owner),{approval_id:appr.approval_id,idempotency_key:key});throw Error('expected rejection');}
+  catch(e){const err=e as {code?:string;reasonCode?:string;message?:string};expect(err.code).toBe('conflict');expect(err.reasonCode).toBe('refund_approval_unavailable');msg=err.message??'';}
+  const name=(await stmt('SELECT name FROM users WHERE id=?1','u_admin').first<{name:string|null}>())?.name;
+  if(name)expect(msg).toContain(name);
+  // نفس المسمّى بمفتاح مختلف: نفس السبب (الربط بمفتاح الموافقة)
+  await expect(recordRefund(ctx(admin),{approval_id:appr.approval_id,idempotency_key:crypto.randomUUID()})).rejects.toMatchObject({code:'conflict',reasonCode:'refund_approval_unavailable'});
 },120000);

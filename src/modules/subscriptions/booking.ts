@@ -1,5 +1,5 @@
 // Shared subscription booking operations — extracted from service.ts without behavior changes.
-import { ApiError, type Authorization } from '../../contracts/api';
+import { ApiError, type ApiErrorReason, type Authorization } from '../../contracts/api';
 import type { Tx } from '../../contracts/module';
 import { ulid } from '../../shared/ulid';
 import { addDays, isLocalTime, localDate, zonedToUtc } from '../../shared/time';
@@ -15,7 +15,9 @@ import { CHILD_RESERVING_SNAPSHOT_SQL, CHILD_UPCOMING_LESSONS_SNAPSHOT_SQL, less
 // Stable domain reason independent of the public API message. ApiError status/message stay unchanged.
 export type BookingReason = 'teacher_at_capacity' | 'teacher_unavailable' | 'schedule_conflict' | 'teacher_not_bookable' | 'family_or_child_invalid';
 export class BookingError extends ApiError {
-  constructor(code: ApiError['code'], message: string, readonly reason: BookingReason) { super(code,message); }
+  /** `reason` = سبب الحجز اللي مسارات الاستيراد بتقراه ويترجم لمفتاح رفض الصف. `publicReason` = كود السبب اللي بيوصل
+   *  للواجهة في جسم الخطأ (E-1) — لما يفضل فاضي، الجسم بيرجع الرسالة الإنجليزية زي الأول. */
+  constructor(code: ApiError['code'], message: string, readonly reason: BookingReason, publicReason?: ApiErrorReason) { super(code,message,publicReason); }
 }
 export type Input = Record<string, unknown>;
 export interface Ctx {
@@ -107,14 +109,14 @@ export async function checkPlan(ctx: Ctx, p: Plan) {
   const family = await getFamily(db, p.familyId);
   if (!family || family.merged_into_id) throw new BookingError('conflict', 'family was merged; reload', 'family_or_child_invalid');
   if (family.anonymized_at) throw new BookingError('conflict', 'family was anonymized', 'family_or_child_invalid');
-  if ((await computeStage(db, p.familyId)).stage_key === 'disqualified') throw new BookingError('conflict', 'family is disqualified', 'family_or_child_invalid');
+  if ((await computeStage(db, p.familyId)).stage_key === 'disqualified') throw new BookingError('conflict', 'family is disqualified', 'family_or_child_invalid', 'family_disqualified');
   tx.assert(CANONICAL_FAMILY_SQL, [p.familyId]);
   tx.assert(CHILD_IN_FAMILY_SQL, [p.childId, p.familyId]);
   tx.assert(NOT_DISQUALIFIED_SQL, [p.familyId]);
 
   const t = await getTeacher(db, p.teacherId);
-  if (!t) throw new BookingError('not_found', 'teacher not found', 'teacher_not_bookable');
-  if (!(await db.prepare(BOOKABLE_TEACHER_SQL).bind(t.id).first())) throw new BookingError('conflict', 'teacher is inactive or has no linked active teacher account', 'teacher_not_bookable');
+  if (!t) throw new BookingError('not_found', 'teacher not found', 'teacher_not_bookable', 'teacher_unavailable');
+  if (!(await db.prepare(BOOKABLE_TEACHER_SQL).bind(t.id).first())) throw new BookingError('conflict', 'teacher is inactive or has no linked active teacher account', 'teacher_not_bookable', 'teacher_unavailable');
   tx.assert(BOOKABLE_TEACHER_SQL, [t.id]);
 
   const items: DatedRecurring[] = p.schedules.map((s, i) => ({
@@ -139,13 +141,13 @@ export async function checkPlan(ctx: Ctx, p: Plan) {
     throw new BookingError('validation', 'schedule entries overlap each other', 'schedule_conflict');
   }
   if (outsideAvailability(items, slots, regimes).length || exactAvailabilityMisses(items, slotRows, windows).length) {
-    throw new BookingError('conflict', `schedule is outside the teacher's availability${dstNote}`, 'teacher_unavailable');
+    throw new BookingError('conflict', `schedule is outside the teacher's availability${dstNote}`, 'teacher_unavailable', 'teacher_unavailable');
   }
   if (recurringConflicts(items, teacherRec.items, regimes).length || exactConflicts(items, teacherRec.items, windows).length) {
     throw new BookingError('conflict', `schedule overlaps another subscription of this teacher${dstNote}`, 'schedule_conflict');
   }
   if (recurringConflicts(items, childRec.items, regimes).length || exactConflicts(items, childRec.items, windows).length) {
-    throw new BookingError('conflict', 'schedule overlaps another subscription of this child', 'schedule_conflict');
+    throw new BookingError('conflict', 'schedule overlaps another subscription of this child', 'schedule_conflict', 'child_booking_conflict');
   }
 
   // مواعيد محددة جاية لكل تاريخ لوحده: التجارب + الحصص المتأجلة/التعويض + (M-01) الحصص المتولدة اللي بيدّيها المدرس ده كبديل

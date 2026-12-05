@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- LGPL-3.0-only. Odoo S.A. and contributors. Adapted from Odoo Community 19.
+     Wahy supplies cursor navigation and slots for its own actions and search.
+     See /licenses/odoo-control-panel.txt. -->
+<templates xml:space="preserve">
+
+    <t t-name="web.ControlPanel">
+        <div class="o_control_panel d-flex flex-column gap-3 px-3 pt-2 pb-3" t-ref="root" data-command-category="actions">
+            <div class="o_control_panel_main d-flex flex-wrap flex-lg-nowrap justify-content-between align-items-lg-start gap-2 gap-lg-3 flex-grow-1">
+                <div class="o_control_panel_breadcrumbs d-flex align-items-center gap-1 order-0 h-lg-100">
+                    <div class="o_control_panel_main_buttons d-flex gap-1 d-empty-none d-print-none" t-on-keydown="onMainButtonsKeydown">
+                        <t t-slot="control-panel-create-button"/>
+                        <t t-slot="layout-buttons"/>
+                        <t t-slot="control-panel-always-buttons"/>
+                    </div>
+                    <t t-if="config.noBreadcrumbs">
+                        <section class="o_control_panel_breadcrumbs_actions d-contents d-print-none">
+                            <t t-slot="control-panel-additional-actions"/>
+                            <t t-slot="control-panel-status-indicator" />
+                        </section>
+                    </t>
+                    <t t-else="">
+                        <Breadcrumbs breadcrumbs="breadcrumbs">
+                            <t t-set-slot="breadcrumb-status-indicator">
+                                <t t-slot="control-panel-status-indicator" />
+                            </t>
+                            <t t-set-slot="breadcrumb-additional-actions">
+                                <t t-slot="control-panel-additional-actions"/>
+                            </t>
+                        </Breadcrumbs>
+                    </t>
+                    <div t-if="!layout.isSmall" class="me-auto"/> <!-- Spacer -->
+                </div>
+
+                <div class="o_control_panel_actions d-empty-none d-flex align-items-center justify-content-start justify-content-lg-around order-2 order-lg-1 w-100 mw-100 w-lg-auto">
+                    <t t-if="display.layoutActions" t-slot="layout-actions"/>
+                    <t t-slot="control-panel-selection-actions"/>
+                </div>
+
+                <div class="o_control_panel_navigation d-flex flex-wrap flex-md-nowrap justify-content-end gap-1 gap-xl-3 order-1 order-lg-2 flex-grow-1">
+                    <t t-slot="control-panel-pager"/>
+                    <t t-if="config.viewSwitcherEntries?.length > 1">
+                        <div t-if="layout.isSmall" class="o_cp_switch_buttons btn-group d-print-none">
+                            <Dropdown menuClass="{o_cp_switch_buttons: true, o_custom_bottom_sheet: true }">
+                                <span class="btn btn-secondary">
+                                    <t t-set="activeView" t-value="config.viewSwitcherEntries.find((view) => view.active)"/>
+                                    <i class="oi-fw" t-att-class="activeView?.icon"/>
+                                </span>
+                                <t t-set-slot="content">
+                                    <t t-foreach="config.viewSwitcherEntries" t-as="view" t-key="view.type">
+                                        <DropdownItem onSelected="() => this.switchView(view.type)" class="view.active ? 'selected' : ''">
+                                            <i class="oi-fw" t-att-class="view.icon"/>
+                                            <span class="ms-1" t-out="view.name"/>
+                                        </DropdownItem>
+                                    </t>
+                                </t>
+                            </Dropdown>
+                        </div>
+                        <nav t-else="" t-att-aria-label="env.labels.view" class="o_cp_switch_buttons d-print-none d-inline-flex btn-group">
+                            <t t-foreach="config.viewSwitcherEntries" t-as="view" t-key="view.type">
+                                <button class="btn btn-secondary o_switch_view "
+                                    t-attf-class="o_{{view.type}} {{view.active ? 'active' : ''}}"
+                                    t-att-title="view.name" t-att-aria-pressed="view.active ? 'true' : 'false'"
+                                    t-on-click="() => this.switchView(view.type)"
+                                    t-att-aria-label="view.name"
+                                >
+                                    <i class="oi-fw" t-att-class="view.icon" />
+                                </button>
+                            </t>
+                        </nav>
+                    </t>
+                    <t t-slot="control-panel-navigation-additional"/>
+                </div>
+            </div>
+        </div>
+    </t>
+
+</templates>

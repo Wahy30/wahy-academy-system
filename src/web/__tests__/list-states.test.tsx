@@ -5,12 +5,13 @@ import { App } from '../App';
 import { me, own, family, stamp, start, side, response, deferred, urlPath } from '../../modules/subscriptions/ui/__tests__/fixtures';
 import type { FamilySummary } from '../../modules/families/ui/client';
 import type { Trial } from '../../modules/trials/ui/validation';
+import { menuItem } from './shell-nav';
 
 const sample:FamilySummary={...family,source_key:'website',stage_key:'new_conversation',priority:null,next_step:'متابعة تجريبية',next_step_at:stamp,timezone:null,updated_at:stamp,primary_phone:'+12025550101',out_of_market:false,contact_opt_out:false,ads_opt_out:false};
 const end=new Date(Date.parse(start)+30*60_000).toISOString();
 const trial:Trial={id:'fictional-trial',child_id:family.children[0]!.id,family_id:family.id,teacher_id:own.id,status:'booked',starts_at:start,ends_at:end,duration_min:30,cairo:side(start,end),client:null,rescheduled_from_id:null,waiting_group_link:true,group_stage:'link_pending',group_link_deadline_at:stamp,group_link_sent_at:null,group_joined_at:null,report:null,offer_sent_at:null,created_at:stamp,updated_at:stamp};
 const cases=[
-  {nav:'الأسر والعملاء',table:'الأسر',path:'/api/families',refresh:'تحديث',empty:{families:[],next_cursor:null},filled:{families:[sample],next_cursor:null}},
+  {nav:'الأسر',table:'الأسر',path:'/api/families',refresh:'تحديث',empty:{families:[],next_cursor:null},filled:{families:[sample],next_cursor:null}},
   {nav:'التجارب',table:'قائمة التجارب',path:'/api/trials',refresh:'تحديث التجارب',empty:{trials:[]},filled:{trials:[trial]}},
   {nav:'المدرسين',table:'قائمة المدرسين',path:'/api/teachers',refresh:'تحديث البيانات',empty:{teachers:[]},filled:{teachers:[own]}},
 ] as const;
@@ -54,7 +55,7 @@ async function open(nav:string){
   pageOpened=false;
   await act(async()=>root.render(<App/>));
   pageOpened=true;
-  await click(Array.from(host.querySelectorAll<HTMLButtonElement>('nav button')).find(b=>b.textContent===nav));
+  await click(await menuItem(host, nav, act));
 }
 const ordinary=(p:string)=>{
   if(p==='/api/auth/me')return response(me('owner'));
@@ -85,10 +86,10 @@ it.each([...cases,taskCase])('$nav: loading, designed empty state, safe Arabic e
   expect(reads).toBe(1);expect(status(loadingText)).toBeDefined();
   expect(status(emptyText)).toBeUndefined();expect(alert()).toBeNull();expect(table(label)).toBeUndefined();
   await act(async()=>initial.resolve(response(empty)));checkEmpty(label);
-  await click(Array.from(main().querySelectorAll('button')).find(b=>b.textContent===refresh));
+  await click(Array.from(host.querySelectorAll('button')).find(b=>b.textContent===refresh)); // «تحديث» بقت في شريط التحكم في الكور، مش جوه main
   expect(reads).toBe(2);expect(status(loadingText)).toBeDefined();expect(status(emptyText)).toBeUndefined();
   await act(async()=>failure.resolve(response({error:{code:'forbidden',message:RAW}},403)));
-  await click(checkError('مش مسموحلك بتنفيذ الإجراء ده.',label));
+  await click(checkError('حسابك ملوش صلاحية يعمل الإجراء ده. كلّم المالك أو المحاسب المسؤول.',label));
   expect(reads).toBe(3);
   await click(checkError('حصل خطأ مش متوقع. اتأكد إن العملية ما اتسجلتش قبل ما تحاول تاني، ولو بتتكرر كلّم الإدارة.',label));
   expect(reads).toBe(4);

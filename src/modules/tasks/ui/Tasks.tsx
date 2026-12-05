@@ -11,13 +11,13 @@ import { useMutation } from '../../../web/useMutation';
 import { canReadTasks, canWriteTasks, canChangeTask, createTask, changeTask, getTask, listTasks, scopeLabels, statusLabels, taskLabel, type TaskChange, type TaskCreate, type TaskFilters, type TaskView } from './client';
 import { TaskActionForm, TaskCreateForm } from './TaskForms';
 
-const unavailable='غير متاح';
+const unavailable='مش متاح';
 // TASKS.md:181 — reference cadence only, not fabricated family-specific dates or history.
 const FOLLOWUP_DAYS=['1','3','7','14','30'] as const;
 const due=(value:string)=>formatInstant(value);
 const assignee=(row:TaskView,me:Me)=>row.assignee_id===me.user.id?'أنا':row.assignee_id==='role:coordinator'?'طابور التنسيق':row.assignee_id==='role:admin'?'طابور الإدارة':row.assignee_id?(row.assignee_name??'مسؤول محدد'):unavailable;
 // Gemini 150: اسم الأسرة ظاهر في القائمة والتفاصيل؛ «أسرة بدون اسم» زي قائمة الأسر، و«غير مرتبطة بأسرة» لمهمة مدرس أو نظام (D2 — المعيار غياب الربط scope مش غياب الاسم، رِلي المنسق 2:41:30 م).
-const familyName=(row:TaskView)=>row.family_name??(row.scope==='family'?'أسرة بدون اسم':'غير مرتبطة بأسرة');
+const familyName=(row:TaskView)=>row.family_name??(row.scope==='family'?'أسرة بدون اسم':'مش مرتبطة بأسرة');
 
 function TaskTable({rows,me,onOpen}:{rows:TaskView[];me:Me;onOpen?:(id:string)=>void}){
   if(!rows.length)return <EmptyState/>;
@@ -40,12 +40,12 @@ function TaskList({me,onOpen}:{me:Me;onOpen:(id:string)=>void}){
   return <>
     <FilterBar>
       <label>حالة المهمة<select value={status} onChange={e=>{setStatus(e.target.value as TaskFilters['status']);setCursors([]);}}>
-        <option value="open">مفتوحة</option><option value="done">مكتملة</option><option value="cancelled">ملغي</option><option value="all">كل الحالات</option>
+        <option value="open">مفتوحة</option><option value="done">مكتملة</option><option value="cancelled">ملغاة</option><option value="all">كل الحالات</option>
       </select></label>
       <label>نطاق المهمة<select value={scope} onChange={e=>{setScope(e.target.value as TaskFilters['scope']);setCursors([]);}}>
         <option value="">كل المهام المتاحة</option><option value="family">أسرة</option>
         {me.user.role!=='sales'&&<option value="teacher">مدرس</option>}
-        {['owner','admin'].includes(me.user.role)&&<option value="system">النظام</option>}
+        {['owner','admin'].includes(me.user.role)&&<option value="system">السيستم</option>}
       </select></label>
       <button type="button" className="link" onClick={reload}>تحديث المهام</button>
     </FilterBar>
@@ -73,7 +73,7 @@ function TaskDetail({me,id,onBack,onOpenFamily}:{me:Me;id:string;onBack:()=>void
     if(resource.status!=='ready'||!canChangeTask(me,resource.data)||mutation.uncertain||action!==change.kind)return;
     const row=resource.data;setNotice(null);setFailed(false);
     const result=await mutation.run(signal=>changeTask(me,row,change,crypto.randomUUID(),signal));
-    if(result.status==='success'){setAction(null);setNotice('تم حفظ المهمة.');reload();}
+    if(result.status==='success'){setAction(null);setNotice('اتحفظت المهمة.');reload();}
     if(result.status==='error'){
       setNotice(result.message);setFailed(true);
       if(['conflict','not_found','forbidden'].includes(result.code)){setAction(null);reload();}
@@ -85,8 +85,8 @@ function TaskDetail({me,id,onBack,onOpenFamily}:{me:Me;id:string;onBack:()=>void
       <button className="link" type="button" disabled={busy} onClick={refresh}>تحديث التفاصيل</button>
     </div>
     {notice&&<p className={failed?'error':'note'} role={failed?'alert':'status'}>{notice}</p>}
-    {mutation.uncertain&&<ErrorState message={mutation.message??'نتيجة العملية غير مؤكدة.'}/>}
-    {mutation.uncertain&&!reviewing&&<button type="button" onClick={()=>{setAction(null);setReviewing(true);reload();}}>مراجعة البيانات من النظام</button>}
+    {mutation.uncertain&&<ErrorState message={mutation.message??'نتيجة العملية مش مؤكدة.'}/>}
+    {mutation.uncertain&&!reviewing&&<button type="button" onClick={()=>{setAction(null);setReviewing(true);reload();}}>مراجعة البيانات من السيستم</button>}
     {mutation.uncertain&&reviewing&&resource.status==='ready'&&<button type="button" onClick={()=>{mutation.resetAfterReview();setReviewing(false);}}>راجعت البيانات، السماح بالتعديل</button>}
     {resource.status==='loading'&&<LoadingState/>}
     {resource.status==='error'&&<ErrorState message={resource.message} retry={mutation.pending?undefined:reload}/>}
@@ -109,12 +109,12 @@ function TaskDetail({me,id,onBack,onOpenFamily}:{me:Me;id:string;onBack:()=>void
             <button type="button" className="primary-action" disabled={busy} onClick={()=>setAction('complete')}>إتمام المهمة</button>
             <button type="button" disabled={busy} onClick={()=>setAction('reschedule')}>إعادة الجدولة</button>
             <button type="button" disabled={busy} onClick={()=>setAction('assign')}>تغيير المسؤول</button>
-          </div>:<p className="hint">{row.status==='open'?'التعديل غير متاح لهذه المهمة أو لحسابك.':'المهمة مغلقة ولا يمكن تعديلها.'}</p>}
+          </div>:<p className="hint">{row.status==='open'?'التعديل مش متاح للمهمة دي أو لحسابك.':'المهمة مقفولة ومينفعش تتعدل.'}</p>}
         </section>
         {writable&&action&&<TaskActionForm key={action+':'+row.version} me={me} row={row} action={action} busy={busy} onSubmit={c=>void submit(c)} onCancel={()=>setAction(null)}/>}
         {row.type_key==='followup'&&row.scope==='family'&&<section className="card" aria-label="دورة المتابعة المرجعية">
           <h3>دورة المتابعة المرجعية</h3>
-          <p className="hint">الأيام المحددة في خطة العمل، وليست سجل تنفيذ الأسرة أو مواعيد محجوزة.</p>
+          <p className="hint">الأيام المحددة في خطة العمل، مش سجل تنفيذ الأسرة ولا مواعيد محجوزة.</p>
           <div className="task-cadence">{FOLLOWUP_DAYS.map(day=><div key={day}><span>اليوم</span><strong>{day}</strong></div>)}</div>
           <p className="hint">سجل تنفيذ الدورة ومواعيدها الفعلية: {unavailable}</p>
         </section>}
@@ -158,7 +158,7 @@ function CreateTaskScreen({me,onCreated,onBack}:{me:Me;onCreated:(id:string)=>vo
     {message&&<ErrorState message={message}/>}
     {needsReview&&<section className="card" aria-label="مراجعة طلب الإنشاء">
       <h3>مراجعة طلب الإنشاء</h3>
-      <p>ممكن تكون المهمة تمّت بالفعل. بيانات الطلب ومفتاحه محفوظين في الشاشة الحالية لمنع إنشاء مهمة مكررة.</p>
+      <p>ممكن تكون المهمة اتعملت فعلاً. بيانات الطلب ومفتاحه محفوظين في الشاشة الحالية لمنع إنشاء مهمة مكررة.</p>
       {!reviewing&&<button type="button" disabled={mutation.pending} onClick={()=>setReviewing(true)}>مراجعة قائمة المهام</button>}
       {reviewing&&resource.status==='loading'&&<LoadingState/>}
       {reviewing&&resource.status==='error'&&<ErrorState message={resource.message} retry={reload}/>}
@@ -167,7 +167,7 @@ function CreateTaskScreen({me,onCreated,onBack}:{me:Me;onCreated:(id:string)=>vo
         <TaskTable rows={resource.data.rows} me={me}/>
         <button className="primary-action" type="button" disabled={mutation.pending} onClick={retry}>راجعت القائمة، إعادة نفس الطلب</button>
       </>}
-      <p className="hint">متنشئش طلب جديد لنفس المهمة قبل التأكد من نتيجة الطلب الحالي.</p>
+      <p className="hint">متعملش طلب جديد لنفس المهمة قبل ما تتأكد من نتيجة الطلب الحالي.</p>
     </section>}
     <TaskCreateForm me={me} busy={busy} onSubmit={submit} onCancel={onBack}/>
   </>;

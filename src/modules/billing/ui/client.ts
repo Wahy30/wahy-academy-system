@@ -1,9 +1,15 @@
 import { CURRENCIES, type Currency } from '../../../contracts/types';
 import { permissionScope, can } from '../../../web/access';
 import { api, HttpError, type Me } from '../../../web/api';
+import { LIST_MOBILE_MAX_WIDTH, LIST_PAGE_SIZE_DESKTOP, LIST_PAGE_SIZE_MOBILE, listPageSize } from '../../../web/list/page-size';
 export type InvoiceStatus='open'|'partial'|'paid'|'void';
 export type RequestStatus='pending'|'confirmed'|'rejected';
-export interface Invoice {id:string;family_id:string;period_start:string;period_end:string;due_date:string;currency:Currency;total:number;status:InvoiceStatus;family_name?:string|null;family_name_state?:string|null;paid_amount?:number|null;settled?:number|null;remaining?:number|null;reference?:string|null;origin_invoice_id?:string|null;was_returned?:boolean;replacement_reference?:string|null}
+// QA 5 ديسمبر: إصدار مسودة من صفحتها كان بيوريّ «السجل ده موجود قبل كده» أو تعارض مبهم. الرسالة لازم تقول السبب الحقيقي.
+export const DRAFT_NOT_ISSUABLE='الفاتورة متصدرتش: المسودة مش قابلة للإصدار دلوقتي — غالبًا اتستبدلت بتصحيح أو اتلغت، أو فيه فاتورة تانية للأسرة في نفس الفترة. راجع قايمة المسودات والفواتير الصادرة قبل المحاولة تاني.';
+export function draftIssueFailure(e:unknown):unknown{
+  return e instanceof HttpError&&e.status===409&&e.code==='conflict'&&!e.safeConflictMessage?new HttpError(409,'conflict',undefined,DRAFT_NOT_ISSUABLE):e;
+}
+export interface Invoice {id:string;family_id:string;period_start:string;period_end:string;due_date:string;currency:Currency;total:number;status:InvoiceStatus;family_name?:string|null;family_name_state?:string|null;paid_amount?:number|null;settled?:number|null;allocated?:number|null;remaining?:number|null;reference?:string|null;origin_invoice_id?:string|null;was_returned?:boolean;replacement_reference?:string|null}
 export interface Payment {id:string;family_id:string;reference?:string|null;kind:'payment'|'refund';amount:number;currency:Currency;paid_at:string;family_name?:string|null;family_name_state?:string|null}
 export interface Allocation {invoice_id:string;amount:number;/** رقم الفاتورة المقروء — المعرّف الداخلي مبيظهرش للموظف. */invoice_reference?:string|null}
 export interface RecordedAllocation extends Allocation {status:'partial'|'paid'}
@@ -11,7 +17,7 @@ export interface Receipt {payment_id:string;reference?:string|null;amount:number
 export interface PaymentRequest {id:string;family_id:string;amount:number;currency:Currency;paid_at:string;status:RequestStatus;created_by:string;reason_code:string|null;confirmed_payment_id:string|null;confirmed_payment_reference?:string|null;allocations:Allocation[]}
 export interface RequestAck {request_id:string;status:RequestStatus}
 export interface Reason {code:string;label:string;active:boolean;requires_note:boolean}
-export interface Page<T> {rows:T[];next_cursor:string|null}
+export interface Page<T> {rows:T[];next_cursor:string|null;total?:number;future_total?:{currency:Currency;count:number;total:number}[]}
 export interface Draft {family_id:string;amount:number;currency:Currency;paid_at:string;idempotency_key:string;allocations:Allocation[];duplicate_ack?:true;account_id?:string}
 /** QA-I13: the server warns on an equal payment (same family, currency, amount and invoice split within 7 days). A person can confirm it is a separate installment. */
 export const DUPLICATE_WARNING='فيه دفعة تانية بنفس المبلغ ونفس الفاتورة اتسجلت للأسرة دي في آخر 7 أيام. لو دي دفعة منفصلة فعلًا (زي قسط تاني)، أكّد وسجّلها.';
@@ -46,17 +52,31 @@ export interface BillingGaps {
 // remaining comes from the invoice list (server-computed: total minus settled); absent or malformed stays unavailable.
 const optionalName=(v:unknown)=>v===undefined||v===null||typeof v==='string';
 export const billingGaps:BillingGaps={remaining:i=>typeof i.remaining==='number'&&Number.isSafeInteger(i.remaining)&&i.remaining>=0&&i.remaining<=i.total?i.remaining:null,method:()=>null,historicalAllocations:()=>null,salesInvoiceChoices:()=>null};
-function query(cursor?:string,family?:string,status?:RequestStatus|InvoiceStatus){
-  const q=new URLSearchParams({limit:'25'});if(cursor)q.set('cursor',cursor);if(family)q.set('family_id',family);if(status)q.set('status',status);return '?'+q;
+// حجم صفحة الفواتير من المصدر الواحد اللي كل القوايم بتقرا منه (src/web/list/page-size.ts):
+// 25 صف على الموبايل و80 على الديسكتوب، ونفس الرقم للمسودات — مفيش شاشة بحجمين (ملاحظة QA 5 ديسمبر).
+export const BILLING_PAGE_SIZE_DESKTOP=LIST_PAGE_SIZE_DESKTOP, BILLING_PAGE_SIZE_MOBILE=LIST_PAGE_SIZE_MOBILE, BILLING_MOBILE_MAX_WIDTH=LIST_MOBILE_MAX_WIDTH;
+export const billingPageSize:()=>number=listPageSize;
+function query(cursor?:string,family?:string,status?:RequestStatus|InvoiceStatus,reference?:string,withCount=true,review?:'required',search?:string){
+  const q=new URLSearchParams({limit:String(billingPageSize())});if(withCount)q.set('count','1');if(cursor)q.set('cursor',cursor);if(family)q.set('family_id',family);if(status)q.set('status',status);if(reference)q.set('reference',reference);if(review)q.set('review',review);
+  // بحث نصي على السيرفر — العدّاد والندّافة بيتحسبوا على نفس الشرط.
+  if(search&&search.trim())q.set('q',search.trim());return '?'+q;
 }
 async function page<T>(path:string,signal:AbortSignal,check:(row:T)=>boolean):Promise<Page<T>>{
   const p=await api<Page<T>>('GET',path,undefined,signal);
   if(!p||!Array.isArray(p.rows)||p.rows.some(r=>!r||!check(r))||(p.next_cursor!==null&&!validId(p.next_cursor)))throw malformed();return p;
 }
 const facts=(r:{id:string;family_id:string;currency:Currency})=>validId(r.id)&&validId(r.family_id)&&validCurrency(r.currency);
-export async function invoices(me:Me,signal:AbortSignal,cursor?:string,family?:string,status?:InvoiceStatus){
+// العدّ الإجمالي بيتبعت للسيرفر مع الصفحة. أثناء النشر المتدرج (واجهة جديدة على API قديم) بنرجع لصفحة من غير إجمالي
+// بدل ما الشاشة تبوظ؛ الندّافة بتعرض «من-إلى» بس لحد ما نسخة الـAPI الجديدة تنشر.
+let countSupported=true;
+async function pageWithTotal<T>(build:(withCount:boolean)=>string,signal:AbortSignal,check:(row:T)=>boolean):Promise<Page<T>>{
+  if(!countSupported)return page<T>(build(false),signal,check);
+  try{return await page<T>(build(true),signal,check);}
+  catch(e){if((e as {status?:number}).status===400){countSupported=false;return page<T>(build(false),signal,check);}throw e;}
+}
+export async function invoices(me:Me,signal:AbortSignal,cursor?:string,family?:string,status?:InvoiceStatus,reference?:string,review?:'required',search?:string){
   if(!readBilling(me))throw denied();
-  return page<Invoice>('/billing/invoices'+query(cursor,family,status),signal,r=>facts(r)&&(!status||r.status===status)&&optionalName(r.family_name)&&Number.isSafeInteger(r.total)&&r.total>=0&&invoiceStatuses.includes(r.status)&&typeof r.due_date==='string'&&(!family||r.family_id===family));
+  return pageWithTotal<Invoice>(withCount=>'/billing/invoices'+query(cursor,family,status,reference,withCount,review,search),signal,r=>facts(r)&&(!status||r.status===status)&&(!reference||r.reference===reference)&&optionalName(r.family_name)&&Number.isSafeInteger(r.total)&&r.total>=0&&invoiceStatuses.includes(r.status)&&typeof r.due_date==='string'&&(!family||r.family_id===family));
 }
 export type InvoiceDocument={void_reason?:string|null;returned_as_credit?:number|null;reference?:string|null;family_name_state?:string|null;invoice:{id:string;family_id:string;period_start:string;period_end:string;due_date:string;currency:Currency;subtotal:number;discount_total:number;total:number;status:InvoiceStatus};family_name:string|null;paid_amount?:number|null;credit_applied?:number|null;credit_note_reduction?:number|null;remaining?:number|null;lines:{subscription_id:string;amount:number;discount_amount:number;child_name:string|null;package_key:string|null}[]}|{draft:{status:string;invoice_id:string|null;family_id?:string;reference?:string|null}};
 /** صورة الفاتورة بتتبني من السجل المخزن على السيرفر (مش من الذاكرة)، فبتشتغل لأي فاتورة قديمة. */
@@ -71,7 +91,7 @@ export async function invoiceDocument(me:Me,id:string,signal:AbortSignal):Promis
 }
 export async function payments(me:Me,signal:AbortSignal,cursor?:string){
   if(!readBilling(me))throw denied();
-  return page<Payment>('/billing/payments'+query(cursor),signal,r=>facts(r)&&optionalName(r.family_name)&&(r.reference==null||validPaymentReference(r.reference))&&validAmount(r.amount)&&['payment','refund'].includes(r.kind)&&typeof r.paid_at==='string');
+  return pageWithTotal<Payment>(withCount=>'/billing/payments'+query(cursor,undefined,undefined,undefined,withCount),signal,r=>facts(r)&&optionalName(r.family_name)&&(r.reference==null||validPaymentReference(r.reference))&&validAmount(r.amount)&&['payment','refund'].includes(r.kind)&&typeof r.paid_at==='string');
 }
 function allocationsMatch(items:unknown,total:number):items is Allocation[]{
   if(!Array.isArray(items)||!items.length||items.length>50)return false;
@@ -81,7 +101,8 @@ function allocationsMatch(items:unknown,total:number):items is Allocation[]{
 }
 export async function requests(me:Me,signal:AbortSignal,cursor?:string,status?:RequestStatus,family?:string,mine=false){
   if(mine?!canRequest(me):!admin(me)||!readBilling(me))throw denied();
-  return page<PaymentRequest>('/billing/payment-requests'+(mine?'/mine':'')+query(cursor,family,status),signal,r=>facts(r)&&validAmount(r.amount)&&requestStatuses.includes(r.status)&&typeof r.created_by==='string'&&typeof r.paid_at==='string'&&(r.confirmed_payment_reference==null||validPaymentReference(r.confirmed_payment_reference))&&allocationsMatch(r.allocations,r.amount)&&(!family||r.family_id===family)&&(!status||r.status===status)&&(!mine||r.created_by==='user:'+me.user.id));
+  // السيرفر بيرفض أي باراميتر غير family_id/status/limit/cursor — فمفيش count هنا (كان بيرجّع 400 field_unknown)
+  return page<PaymentRequest>('/billing/payment-requests'+(mine?'/mine':'')+query(cursor,family,status,undefined,false),signal,r=>facts(r)&&validAmount(r.amount)&&requestStatuses.includes(r.status)&&typeof r.created_by==='string'&&typeof r.paid_at==='string'&&(r.confirmed_payment_reference==null||validPaymentReference(r.confirmed_payment_reference))&&allocationsMatch(r.allocations,r.amount)&&(!family||r.family_id===family)&&(!status||r.status===status)&&(!mine||r.created_by==='user:'+me.user.id));
 }
 export async function reasons(me:Me,signal:AbortSignal){
   if(!canReasons(me))throw denied();
@@ -128,12 +149,30 @@ export const canReturn=(me:Me)=>(me?.user?.role==='owner'||me?.user?.role==='adm
 /** إلغاء فاتورة صادرة (للمالك فقط). لو عليها دفعات السيرفر بيعكسها الأول لرصيد للأسرة (to_credit) ويحتاج سبب مكتوب. */
 export async function voidInvoice(me:Me,id:string,reason:string,reversalReason?:string):Promise<void>{
   if(!canVoid(me)||!validId(id)||!VOID_REASONS.some(r=>r[0]===reason))throw denied();
-  await api('POST','/billing/invoices/'+id+'/void',{reason_code:reason,...(reversalReason?{reversal_reason:reversalReason.trim()}:{})},undefined,{'invoice has a linked payment or is unavailable':'الفاتورة اتغيرت أو مش متاحة للإلغاء. حدّث وجرّب تاني.','a payment on this invoice also covers another invoice':'فيه دفعة بتغطي الفاتورة دي وفاتورة تانية. اعكس الدفعة من «المتأخرات والتصحيحات» ← «عكس دفعة» الأول.','مسجل السداد لا يعكسه بنفسه':'مينفعش تلغي الفاتورة دي بنفسك لأنك أنت اللي سجلت دفعتها. لازم مالك تاني يلغيها.','payment must reconcile before reversal':'الدفعة محتاجة مطابقة محاسبية قبل العكس.','payment allocation requires reviewed correction':'الدفعة أو الفاتورة دي مينفعش تتعكس أو تتلغي من هنا: يا مرتبطة برصيد أو إشعار دائن، يا فيها مشكلة مطابقة في الدفاتر، يا الفاتورة مش مُدارة من النظام. راجع «المتأخرات والتصحيحات» ← «عكس دفعة».','invoice has credit applied or a credit note':'مينفعش تلغي الفاتورة أو ترجعها لمسودة، لأن اتطبق عليها رصيد من الأسرة. عكس تطبيق الرصيد مش متاح حاليًا.'});
+  await api('POST','/billing/invoices/'+id+'/void',{reason_code:reason,...(reversalReason?{reversal_reason:reversalReason.trim()}:{})},undefined,{'invoice has a linked payment or is unavailable':'الفاتورة اتغيرت أو مش متاحة للإلغاء. حدّث وجرّب تاني.','a payment on this invoice also covers another invoice':'فيه دفعة بتغطي الفاتورة دي وفاتورة تانية. اعكس الدفعة من «المدينون المتأخرون» ← «عكس دفعة» الأول.','مسجل السداد لا يعكسه بنفسه':'مينفعش تلغي الفاتورة دي بنفسك لأنك أنت اللي سجلت دفعتها. لازم مالك تاني يلغيها.','payment must reconcile before reversal':'الدفعة محتاجة مطابقة محاسبية قبل العكس.','payment allocation requires reviewed correction':'الدفعة أو الفاتورة دي مينفعش تتعكس أو تتلغي من هنا: يا مرتبطة برصيد أو إشعار دائن، يا فيها مشكلة مطابقة في الدفاتر، يا الفاتورة مش مُدارة من النظام. راجع «المدينون المتأخرون» ← «عكس دفعة».','invoice has credit applied or a credit note':'مينفعش تلغي الفاتورة أو ترجعها لمسودة، لأن اتطبق عليها رصيد من الأسرة. عكس تطبيق الرصيد مش متاح حاليًا.'});
 }
 /** إرجاع فاتورة صادرة لمسودة (للمالك أو أمين الحسابات) بسبب عربي مكتوب بيظهر في سجل التغييرات. بيرجع المسودة البديلة — ولو نفس الطلب اتبعت تاني بيرجع نفس المسودة. */
 export async function returnToDraft(me:Me,id:string,reason:string):Promise<{invoice_id:string;draft_id:string;replay:boolean}>{
   if(!canReturn(me)||!validId(id))throw denied();
   const r=await api<{invoice_id:string;draft_id:string;replay:boolean}>('POST','/billing/invoices/'+id+'/return-to-draft',{reason});
   if(!r||typeof r!=='object'||typeof r.draft_id!=='string'||!validId(r.draft_id))throw malformed();
+  return r;
+}
+
+// كشف حساب الأسرة (طلب أحمد 5 ديسمبر 8:30 ص، المجموعة 1): قراءة واحدة لكل حركة الأسرة — الفواتير
+// والدفعات والإشعارات الدائنة والمرتجعات والإجماليات لكل عملة لوحدها.
+export interface StatementInvoice{id:string;reference:string|null;period_start:string;period_end:string;due_date:string;posted_on:string|null;currency:Currency;total:number;status:string;cash:number;credit:number;allocated:number;remaining:number}
+export interface StatementPayment{id:string;reference:string|null;paid_at:string;amount:number;currency:Currency;kind:string;reversed:boolean}
+export interface StatementCreditNote{id:string;reference:string|null;invoice_reference:string|null;created_at:string;amount:number;currency:Currency;status:string;debt_reduction:number;credit_amount:number}
+export interface StatementRefund{id:string;payment_reference:string|null;created_at:string;amount:number;currency:Currency;reason_code:string}
+export interface StatementReversal{id:string;payment_reference:string|null;created_at:string;amount:number;currency:Currency;mode:string;reason_code:string;reversal_reason:string|null}
+export interface StatementTotal{currency:Currency;invoiced:number;paid:number;credited:number;remaining:number;refunds:number;reversals:number;over_allocated:number}
+// سطر استثناء: بيانات متناقضة بتتعرض بدل ما تتقصّ (السالب في المتبقي مش بيتشال).
+export interface StatementException{code:'over_allocated_invoice';invoice_id:string;reference:string|null;amount:number;currency:Currency}
+export interface FamilyStatement{family:{id:string;name:string|null;state:string};exceptions?:StatementException[];invoices:StatementInvoice[];payments:StatementPayment[];credit_notes:StatementCreditNote[];refunds:StatementRefund[];reversals:StatementReversal[];totals:StatementTotal[];truncated:boolean}
+export async function familyStatement(me:Me,familyId:string,signal:AbortSignal):Promise<FamilyStatement>{
+  if(!readBilling(me))throw denied();if(!validId(familyId))throw malformed();
+  const r=await api<FamilyStatement>('GET','/billing/families/'+encodeURIComponent(familyId)+'/statement',undefined,signal);
+  if(!r||typeof r!=='object'||!r.family||r.family.id!==familyId||!Array.isArray(r.invoices)||!Array.isArray(r.payments)||!Array.isArray(r.credit_notes)||!Array.isArray(r.refunds)||!Array.isArray(r.reversals)||!Array.isArray(r.totals))throw malformed();
   return r;
 }

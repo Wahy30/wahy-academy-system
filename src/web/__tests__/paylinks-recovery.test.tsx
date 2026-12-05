@@ -39,12 +39,12 @@ describe('family pay links recovery', () => {
     // الإنهاء اليدوي: شرح إن PayPal ممكن يكون لسه شغال + سبب مكتوب قبل ما يتفتح الزرار
     await act(async () => button(host, 'إنهاء يدوي')!.click());
     expect(host.textContent).toContain('مفيش تأكيد إن PayPal ألغاه');
-    const submit = button(host, 'أنهِ اللينك')!;
+    const submit = button(host, 'اقفل الرابط')!;
     expect(submit.disabled).toBe(true);
     const reason = host.querySelector('form input') as HTMLInputElement;
     await act(async () => set(reason, 'اتأكدت من PayPal إنه مش شغال'));
-    expect(button(host, 'أنهِ اللينك')!.disabled).toBe(false);
-    await act(async () => button(host, 'أنهِ اللينك')!.click());
+    expect(button(host, 'اقفل الرابط')!.disabled).toBe(false);
+    await act(async () => button(host, 'اقفل الرابط')!.click());
     const post = fetch.mock.calls.filter(([, i]) => i?.method === 'POST').at(-1)!;
     expect(post[0]).toBe('/api/paylinks/' + LINK_ID + '/force-close');
     expect(JSON.parse(String(post[1]!.body))).toEqual({ reason: 'اتأكدت من PayPal إنه مش شغال' });
@@ -62,7 +62,7 @@ describe('family pay links recovery', () => {
     const slow = new Promise<Response>((res) => { resolve = res; });
     vi.stubGlobal('fetch', vi.fn(() => slow));
     await act(async () => root.render(<FamilyPayLinks me={me('owner')} familyId={FAMILY_ID} />));
-    expect(host.textContent).toContain('رابطات الدفع');
+    expect(host.textContent).toContain('روابط الدفع');
     expect(host.textContent).toContain('بيتحمّل…');
     await act(async () => resolve(json(view([]))));
     expect(host.textContent).not.toContain('بيتحمّل…');
@@ -70,7 +70,7 @@ describe('family pay links recovery', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json({ error: { code: 'internal', message: 'boom' } }, 500)));
     await act(async () => root.render(<FamilyPayLinks me={me('owner')} familyId={FAMILY_B} />));
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
-    expect(button(host, 'إعادة المحاولة')).toBeDefined();
+    expect(button(host, 'حاول تاني')).toBeDefined();
     // الربط مش متظبط: القسم بيفضل ظاهر برسالة، بدل ما يختفي من الكارت
     vi.stubGlobal('fetch', vi.fn(async () => json(view([], false))));
     await act(async () => root.render(<FamilyPayLinks me={me('owner')} familyId={FAMILY_C} />));

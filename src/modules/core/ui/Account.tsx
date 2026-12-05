@@ -54,17 +54,17 @@ export function Account({ me, onChanged }: { me: Me; onChanged: () => void }) {
       <div className="card">
         <h3>التحقق بخطوتين</h3>
         {me.user.totp_enabled ? (
-          <p>مفعّل. لو الموبايل ضاع، المالك يقدر يمسحه من شاشة المستخدمين.</p>
+          <p>مفعّل. لو الموبايل ضاع، المالك يقدر يلغيه من شاشة المستخدمين.</p>
         ) : enroll ? (
           <form noValidate className="inline-form" onSubmit={confirm}>
-            <p>حط المفتاح ده في تطبيق التحقق (إدخال يدوي):</p>
+            <p>حط المفتاح ده في تطبيق المصادقة (إدخال يدوي):</p>
             <code className="secret" dir="ltr">{enroll.secret.replace(/(.{4})/g, '$1 ').trim()}</code>
             {/* proposed by engineer, ChatGPT and Gemini; owners have NOT seen it */}
             <input inputMode="numeric" pattern="\d{6}" maxLength={6} aria-label="الكود" placeholder="الكود" dir="ltr" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required />
             <button type="submit">تأكيد</button>
           </form>
         ) : (
-          <><p>الحالة: غير مفعّل</p><button type="button" onClick={() => void run(async () => setEnroll(await api('POST', '/auth/2fa/enroll')), '')}>
+          <><p>الحالة: مش مفعّل</p><button type="button" onClick={() => void run(async () => setEnroll(await api('POST', '/auth/2fa/enroll')), '')}>
             تفعيل التحقق بخطوتين
           </button></>
         )}

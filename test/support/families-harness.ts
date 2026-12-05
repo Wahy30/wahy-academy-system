@@ -43,7 +43,8 @@ export async function resetFamilies() {
   await env.DB.prepare('DELETE FROM assistant_chats').run();
   await env.DB.batch(['teacher_rates', 'teacher_availability', 'teachers'].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
   await env.DB.batch(
-    ['referrals', 'ads_attribution', 'preapproved_map', 'family_objections', 'qualification_answers', 'children', 'family_contacts', 'opt_out_suppression']
+    // الفواتير بتشاور على الكروت (FK) — بتتمسح قبل الأسر، والأبناء قبلها بالترتيب.
+    ['invoice_reviews', 'invoice_issuances', 'invoice_lines', 'invoices', 'referrals', 'ads_attribution', 'preapproved_map', 'family_objections', 'qualification_answers', 'children', 'family_contacts', 'opt_out_suppression']
       .map((t) => env.DB.prepare(`DELETE FROM ${t}`))
       .concat([
         env.DB.prepare('UPDATE families SET merged_into_id = NULL'),

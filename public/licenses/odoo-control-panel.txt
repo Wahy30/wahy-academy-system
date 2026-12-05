@@ -1,0 +1,14 @@
+Wahy incorporates an adapted Odoo Community 19 ControlPanel and Owl.
+Copyright Odoo S.A. and the contributors identified in the source histories.
+Odoo and Owl are distributed under the GNU Lesser General Public License v3.
+See odoo-LGPL-3.0.txt and odoo-COPYRIGHT.txt.
+
+Upstream ControlPanel source:
+https://github.com/odoo/odoo/tree/fc67ef99bcb976458629c24727af7bba8279d62b/addons/web/static/src/search/control_panel
+Owl 2.8.3 source: https://github.com/odoo/owl/tree/v2.8.3
+
+The corresponding adapted source, build configuration, and dependency lock are
+in the Wahy source tree:
+https://github.com/Wahy30/Wahy-Academy-SYSTEM/tree/feat/shared-control-panel
+See src/web/odoo-control-panel and vite-plugins/odoo-qweb.ts.
+Install with npm ci and build with npm run build:web.

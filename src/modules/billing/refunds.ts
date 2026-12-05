@@ -36,7 +36,10 @@ async function normalizeApproval(input:unknown):Promise<ApprovalFacts>{
   if(input&&typeof input==='object'&&Object.prototype.hasOwnProperty.call(input,'credit_lot_id'))keys.push('credit_lot_id');
   const v=obj(input,keys),credit_lot_id=v.credit_lot_id===undefined||v.credit_lot_id===null?null:id(v.credit_lot_id);
   const payment_id=id(v.payment_id),total=amount(v.amount);
-  if(!CURRENCIES.includes(v.currency as Currency)||!REFUND_REASON_CODES.includes(v.reason_code as Reason))return invalid('explicit currency and refund reason required','field_invalid_format','currency');
+  // QA 5 ديسمبر: كان الفحصين في سطر واحد والرسالة بتقول currency دايمًا، فطلب بعملة سليمة وسبب غير مسموح
+  // كان بيبلّغ عن العملة. كل سبب ليه حقله دلوقتي.
+  if(!CURRENCIES.includes(v.currency as Currency))return invalid('explicit supported currency required','field_invalid_format','currency');
+  if(!REFUND_REASON_CODES.includes(v.reason_code as Reason))return invalid('refund reason not allowed','field_invalid_format','reason_code');
   // User IDs are opaque internal references, not free text. The active-user lookup is mandatory.
   if(typeof v.requester_user_id!=='string'||!v.requester_user_id||v.requester_user_id.length>128)return invalid('requester user required','field_required','requester_user_id');
   if(!Array.isArray(v.allocations)||v.allocations.length<1||v.allocations.length>50)return invalid('expected 1–50 refund allocations','field_invalid_format','allocations');
@@ -55,7 +58,7 @@ async function authorizeRefund(ctx:Ctx){
   if(p.kind!=='user'||(p.role!=='owner'&&p.role!=='admin')||ctx.tx.actor!=='user:'+p.userId)throw new ApiError('forbidden','refund requires human administration','not_permitted');
   if(ctx.tx.pending!==0)return conflict('refund requires a fresh transaction','invalid_state');
   if(!await ctx.db.prepare(EXACT_ACTOR).bind(ctx.tx.actor,p.role).first())throw new ApiError('forbidden','refund actor unavailable','not_permitted');
-  if(!await ctx.db.prepare(GATE).bind(REFUND_ENABLE_KEY).first())throw new ApiError('forbidden','refunds disabled','not_permitted');
+  if(!await ctx.db.prepare(GATE).bind(REFUND_ENABLE_KEY).first())throw new ApiError('forbidden','refunds disabled','refund_feature_disabled');
   return p.role;
 }
 async function livePayment(ctx:Ctx,paymentId:string,currency:Currency):Promise<Payment>{
@@ -63,6 +66,8 @@ async function livePayment(ctx:Ctx,paymentId:string,currency:Currency):Promise<P
   if(!p||p.currency!==currency)return conflict('refund payment unavailable or currency mismatch','invalid_state');
   return p;
 }
+async function actorName(db:D1Database,actor:string){const id=actor.startsWith('user:')?actor.slice(5):actor;
+  const r=await db.prepare('SELECT name FROM users WHERE id=?1').bind(id).first<{name:string|null}>();return r?.name??'موظف تاني';}
 const approvalByKey=(db:D1Database,key:string)=>db.prepare('SELECT * FROM refund_approvals WHERE idempotency_key_hash=?1').bind(key).first<Approval>();
 const approvalById=(db:D1Database,id:string)=>db.prepare('SELECT * FROM refund_approvals WHERE id=?1').bind(id).first<Approval>();
 const refundByKey=(db:D1Database,key:string)=>db.prepare('SELECT * FROM refunds WHERE idempotency_key_hash=?1').bind(key).first<RefundRow>();
@@ -85,21 +90,21 @@ async function checkCreditRefund(ctx:Ctx,v:ApprovalFacts,p:Payment,excludeApprov
   const l=await creditLot(ctx.db,v.credit_lot_id),a=JSON.parse(v.allocations_json) as Allocation[];
   const reserved=(await ctx.db.prepare(PENDING_LOT).bind(v.credit_lot_id,excludeApprovalId).first<{s:number}>())?.s??0;
   // خمس حالات مختلفة في شرط واحد: كل واحدة ليها سببها عشان الموظف ميعملش تصرف غلط.
-  if(!l||l.family_id!==p.family_id)return conflict('refund credit unavailable','invalid_state');
+  if(!l||l.family_id!==p.family_id)return conflict('refund credit unavailable','refund_credit_unavailable');
   if(l.currency!==p.currency)return conflict('refund credit currency mismatch','field_invalid_format');
-  if(l.source_type!=='credit_note'&&l.source_type!=='payment_reversal')return conflict('refund credit type unavailable','invalid_state');
+  if(l.source_type!=='credit_note'&&l.source_type!=='payment_reversal')return conflict('refund credit type unavailable','refund_credit_unavailable');
   if(a.length!==1)return conflict('refund credit needs exactly one allocation','field_invalid_format');
   // ملاحظة باحث أودو: رصيد تالف (مش رقم صحيح) كان بيقرأ للموظف «الرصيد مش كافي» — السببين اتفصلوا
-  if(!Number.isSafeInteger(l.balance))return conflict('refund credit unavailable','invalid_state');
+  if(!Number.isSafeInteger(l.balance))return conflict('refund credit unavailable','refund_credit_unavailable');
   if(l.balance-reserved<v.amount)return conflict('refund credit unavailable','insufficient_balance');
   if(l.source_type==='payment_reversal'){
     // credit left by a to_credit reversal of this same payment (voided paid invoice): the allocation must be one that reversal released
     const rq="SELECT 1 FROM payment_reversals r JOIN payment_reversal_receipts s ON s.id=r.id JOIN payment_allocation_reversals x ON x.reversal_id=r.id WHERE r.id=?1 AND r.payment_id=?2 AND r.mode='to_credit' AND x.allocation_id=?3";
-    if(!await ctx.db.prepare(rq).bind(l.source_id,p.id,a[0]!.allocation_id).first())return conflict('refund credit does not match allocation','invalid_state');
+    if(!await ctx.db.prepare(rq).bind(l.source_id,p.id,a[0]!.allocation_id).first())return conflict('refund credit does not match allocation','refund_credit_unavailable');
     ctx.tx.assert(rq,[l.source_id,p.id,a[0]!.allocation_id]);
   }else{
     const q="SELECT 1 FROM credit_notes n JOIN payment_allocations a ON a.invoice_id=n.invoice_id WHERE n.id=?1 AND a.id=?2 AND a.payment_id=?3 AND a.deleted_at IS NULL";
-    if(!await ctx.db.prepare(q).bind(l.source_id,a[0]!.allocation_id,p.id).first())return conflict('refund credit does not match allocation','invalid_state');
+    if(!await ctx.db.prepare(q).bind(l.source_id,a[0]!.allocation_id,p.id).first())return conflict('refund credit does not match allocation','refund_credit_unavailable');
     ctx.tx.assert(q,[l.source_id,a[0]!.allocation_id,p.id]);
   }
   ctx.tx.assert("SELECT 1 FROM credit_balance_lots l WHERE l.id=?1 AND l.family_id=?2 AND l.currency=?3 AND l.balance-COALESCE((SELECT SUM(a.amount) FROM refund_approvals a WHERE a.credit_lot_id=l.id AND a.id<>?5 AND NOT EXISTS(SELECT 1 FROM refunds r WHERE r.approval_id=a.id) AND NOT EXISTS(SELECT 1 FROM refund_approval_cancellations c WHERE c.approval_id=a.id)),0)>=?4",[l.id,p.family_id,p.currency,v.amount,excludeApprovalId]);
@@ -120,11 +125,11 @@ async function checkAllocationCover(ctx:Ctx,v:ApprovalFacts){
 }
 async function refundBlocker(ctx:Ctx,v:ApprovalFacts){
   const reversalLot=v.credit_lot_id!==null&&!!await ctx.db.prepare("SELECT 1 FROM credit_ledger WHERE id=?1 AND source_type='payment_reversal'").bind(v.credit_lot_id).first();
-  for(const [sql,message] of BLOCKERS)if(!(reversalLot&&message==='refund blocked: payment already reversed')&&await ctx.db.prepare(sql).bind(v.payment_id).first())return conflict(message,'invalid_state');
+  for(const [sql,message] of BLOCKERS)if(!(reversalLot&&message==='refund blocked: payment already reversed')&&await ctx.db.prepare(sql).bind(v.payment_id).first())return conflict(message,message==='refund blocked: payment not fully allocated'?'payment_already_allocated':'invalid_state');
   // Policy (ACCOUNTING-RUNBOOK credit note line): a confirmed (ledger-managed) invoice is refunded only from its credit-note credit lot.
   // الردّ من رصيد الإشعار الدائن نفسه هو المسار المعتمد (الحسابات بتقفل الإشعار بالرصيد)، فالحارس على الردّ النقدي بس.
-  if(v.credit_lot_id===null&&await ctx.db.prepare(CREDIT_ALLOC).bind(v.allocations_json).first())return conflict(REFUND_CREDIT_BLOCK,'invalid_state');
-  if(v.credit_lot_id===null&&await ctx.db.prepare(MANAGED).bind(v.allocations_json).first())return conflict('refund blocked: confirmed invoice needs a credit note first','invalid_state');
+  if(v.credit_lot_id===null&&await ctx.db.prepare(CREDIT_ALLOC).bind(v.allocations_json).first())return conflict(REFUND_CREDIT_BLOCK,'refund_needs_credit_note');
+  if(v.credit_lot_id===null&&await ctx.db.prepare(MANAGED).bind(v.allocations_json).first())return conflict('refund blocked: confirmed invoice needs a credit note first','refund_needs_credit_note');
 }
 /** Approver authorizes exact refund facts for a distinct, mandatory requester. Approval never reserves a balance.
  * Only that requester can execute using the same UUID; consumed approvals stay immutable.
@@ -168,7 +173,13 @@ export async function cancelRefundApproval(ctx:Ctx,input:unknown):Promise<{appro
 export async function recordRefund(ctx:Ctx,input:unknown):Promise<{refund_id:string}>{
   const role=await authorizeRefund(ctx),v=obj(input,['approval_id','idempotency_key']),approvalId=id(v.approval_id),key=await keyHash(v.idempotency_key);
   const a=await approvalById(ctx.db,approvalId);
-  if(!a||a.idempotency_key_hash!==key||a.requester_actor!==ctx.tx.actor)return conflict('refund approval unavailable','invalid_state');
+  if(!a)return conflict('refund approval unavailable','refund_approval_unavailable');
+  // نفس الرسالة المفصّلة بالاسم: الموظف محتاج يعرف مين اعتمد قبل ما يدوّر بنفسه (QA 5 ديسمبر)
+  if(a.idempotency_key_hash!==key){const who=await actorName(ctx.db,a.requester_actor);
+    return conflict(`الموافقة دي مسجلة باسم «${who}»، والمفتاح اللي بتبعته مش هو مفتاحها. نفّذ المرتجع من نفس شاشة الموافقة اللي ظهرت لـ${who}، أو اطلب منه يعتمد موافقة جديدة بنفس البيانات.`,'refund_approval_unavailable');}
+  // QA 5 Dec: الموظف لازم يشوف اسم اللي المفروض ينفّذ — ده اللي بيوقفه فعليًا.
+  if(a.requester_actor!==ctx.tx.actor){const who=await actorName(ctx.db,a.requester_actor);
+    return conflict(`الموافقة دي مسجلة باسم «${who}». لازم تدخل بحساب ${who} وتنفّذ المرتجع بنفس مفتاح الموافقة. لو ${who} مش متاح، اطلب من اللي اعتمد الموافقة يلغيها ويعتمد واحدة باسم موظف تاني.`,'refund_approval_unavailable');}
   if(await ctx.db.prepare('SELECT 1 FROM refund_approval_cancellations WHERE approval_id=?1').bind(approvalId).first())return conflict('refund approval was cancelled','invalid_state');
   await requireOther(ctx,a.created_by);
   const p=await livePayment(ctx,a.payment_id,a.currency),existing=await refundByKey(ctx.db,key);

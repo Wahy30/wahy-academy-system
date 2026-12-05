@@ -113,13 +113,13 @@ describe('new payment date, exact replay and fixed skew',()=>{
   it('uses fixed context clock, accepts exactly five minutes, rejects one ms over and preserves exact replay',async()=>{
     const {body}=await fixture(),now=new Date(at),limit=new Date(now.getTime()+300000).toISOString(),over=new Date(now.getTime()+300001).toISOString();
     const before=await snapshot();
-    await expect(record(serviceCtx(now),{...body,paid_at:over})).rejects.toMatchObject({code:'validation',reasonCode:'field_invalid_format'});
+    await expect(record(serviceCtx(now),{...body,paid_at:over})).rejects.toMatchObject({code:'validation',reasonCode:'paid_at_future'});
     expect(await snapshot()).toEqual(before);
     const accepted={...body,paid_at:limit},result=await record(serviceCtx(now),accepted),settled=await snapshot();
     // A replay must remain valid even if the request clock moves backwards.
     const earlier=new Date(now.getTime()-3600000);
     expect(await record(serviceCtx(earlier),accepted)).toEqual(result);expect(await snapshot()).toEqual(settled);
-    await expect(record(serviceCtx(earlier),{...accepted,idempotency_key:key(2)})).rejects.toMatchObject({code:'validation',reasonCode:'field_invalid_format'});
+    await expect(record(serviceCtx(earlier),{...accepted,idempotency_key:key(2)})).rejects.toMatchObject({code:'validation',reasonCode:'paid_at_future'});
     expect(await snapshot()).toEqual(settled);
   });
 });

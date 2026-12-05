@@ -52,7 +52,7 @@ type Credit={id:string;source_type:string;source_id:string;origin_id:string|null
 type Journal={id:string;source_type:string;source_id:string;currency:Currency;status:string};
 type Line={id:string;entry_id:string;currency:Currency;account_id:string;debit:number;credit:number};
 type Lane={cur:Currency;ids:string[];outstanding:number[];credit:number;steps:Step[]};
-type Step={name:string;run:()=>Promise<unknown>;reject?:{code:string;message:string};replay?:boolean};
+type Step={name:string;run:()=>Promise<unknown>;reject?:{code:string;message?:string;reasonCode?:string};replay?:boolean};
 const find=<T extends {id:string}>(items:T[],id:string,label:string):T=>{const x=items.find(x=>x.id===id);if(!x)throw Error(label+' missing '+id);return x;};
 let family:string;
 beforeAll(async()=>{await resetFamilies();await active('invoice','payment','credit_note','payment_reversal','credit_application','refund');await refundGate();family=(await createCard('+12025550197')).family.id;},timeout);
@@ -162,6 +162,8 @@ it('R3-10 seeded 50-operation ledger sequence preserves monetary invariants afte
     const spend=(origin_id:string,i:number,amount:number)=>applyCredit(clock(),{origin_id,invoice_id:lane.ids[i]!,amount,currency:cur,idempotency_key:uuid()});
     const add=(name:string,run:Step['run'])=>steps.push({name,run});
     const deny=(name:string,code:string,message:string,run:Step['run'])=>steps.push({name,run,reject:{code,message}});
+    // سبب منظم بدل النص: رسائل المرتجع بقت عربية وفيها اسم المنفّذ (5 ديسمبر)
+    const denyReason=(name:string,code:string,reasonCode:string,run:Step['run'])=>steps.push({name,run,reject:{code,reasonCode}});
     const replay=(name:string,run:Step['run'])=>steps.push({name,run,replay:true});
     let paidId='',allocationId='',noteId='',lot='',approvalId='',refundKey='',multiId='',reversalLot='',cashId='';
     let reversalInput:{payment_id:string;currency:Currency;mode:'to_credit';reason_code:string;reversal_reason:string;idempotency_key:string};
@@ -177,7 +179,7 @@ it('R3-10 seeded 50-operation ledger sequence preserves monetary invariants afte
       const x=await stmt("SELECT id FROM credit_ledger WHERE source_type='credit_note' AND source_id=?1 AND origin_id IS NULL",noteId).first<{id:string}>();if(!x)throw Error('missing confirmed credit origin');lot=x.id;});
     add('apply note credit',async()=>{await spend(lot,1,applied);lane.credit-=applied;lane.outstanding[1]=lane.outstanding[1]!-applied;});
     add('approve linked refund',async()=>{refundKey=uuid();approvalId=(await createRefundApproval(approveClock(),{payment_id:paidId,amount:refund,currency:cur,reason_code:'service_cancelled',allocations:[{allocation_id:allocationId,amount:refund}],idempotency_key:refundKey,requester_user_id:'u_admin',credit_lot_id:lot})).approval_id;});
-    deny('approver cannot execute own refund','conflict','refund approval unavailable',()=>recordRefund(approveClock(),{approval_id:approvalId,idempotency_key:refundKey}));
+    denyReason('approver cannot execute own refund','conflict','refund_approval_unavailable',()=>recordRefund(approveClock(),{approval_id:approvalId,idempotency_key:refundKey}));
     add('execute linked refund',async()=>{await recordRefund(clock(),{approval_id:approvalId,idempotency_key:refundKey});lane.credit-=refund;});
     add('partial cash after credit',async()=>{await payOne(1,part);lane.outstanding[1]=lane.outstanding[1]!-part;});
     deny('overpay by one minor unit','conflict','invoice cannot accept allocation',()=>payOne(1,lane.outstanding[1]!+1));

@@ -1,5 +1,5 @@
 // قرار أحمد 4 Dec 2026 (رِلي المنسق 2:43 ص، بند 7): مسار «إلغاء الفاتورة» المباشر اتشال من الواجهة نهائيًا؛
-// النافذة دي بقت «إرجاع لمسودة» بس، والدفعات بتتعكس من «المتأخرات والتصحيحات» الأول.
+// النافذة دي بقت «إرجاع لمسودة» بس، والدفعات بتتعكس من «المدينون المتأخرون» الأول.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -58,8 +58,8 @@ it('بند 7: مسار الإلغاء المباشر القديم مش موجو�
   expect(host.textContent).not.toContain('هتتعكس الدفعات الأول');
   expect(host.textContent).not.toContain('سبب الإلغاء');
 });
-it('فاتورة عليها دفعات: الإرجاع متاح بس النص بيوجّه لعكس الدفعة من المتأخرات والتصحيحات', { timeout: 20000 }, async () => {
+it('فاتورة عليها دفعات: الإرجاع متاح بس النص بيوجّه لعكس الدفعة من المدينون المتأخرون', { timeout: 20000 }, async () => {
   await open({ doc: docWith('partial', 1000) });
   expect(retBtn()).toBeUndefined();
-  expect(host.textContent).toContain('اعكس الدفعة الأول من «المتأخرات والتصحيحات» ← «عكس دفعة»');
+  expect(host.textContent).toContain('اعكس الدفعة الأول من «المدينون المتأخرون» ← «عكس دفعة»');
 });

@@ -4,9 +4,26 @@ import { clearLogoutPending, hasLogoutPending, markLogoutPending } from './logou
 import { accessKey, can, canOpenPage, type Page } from './access';
 import { parseHash, toHash, type PageArgs, type RouteState } from './hash-route';
 import { dropAllLocalDrafts } from './local-drafts';
-import { Navigation, pageGroup, pageLabel } from './Navigation';
+import { pageLabel } from './Navigation';
+import { ShellBar } from './shell/ShellBar';
+import { PanelHost } from './shell/ControlPanel';
+import AppLauncher, { DEFAULT_SECTIONS, type LauncherSection } from './AppLauncher';
+import { SECTIONS, visibleItems, wipOwner, type SectionKey } from './shell/sections';
+import { WipScreen } from './shell/WipScreen';
+import { rememberPage, resolveSectionTarget } from './shell/last-page';
+// الرئيسية (App Launcher): ست أيقونات بترتيب أحمد من DEFAULT_SECTIONS، مفلترة بالصلاحية، والداشبورد آخر واحدة.
+// اختيار قسم بيفتح آخر صفحة صالحة للمستخدم فيه (بند 4 من مواصفة 5 ديسمبر)، مش صفحة ثابتة.
+const LAUNCHER_SECTION: Record<string, SectionKey> = { sales: 'sales', accounting: 'accounts', education: 'education', reports: 'reports', settings: 'settings', dashboard: 'dashboard' };
+const sectionByKey = (key: SectionKey) => SECTIONS.find(s => s.key === key) ?? SECTIONS[0]!;
+function launcherSections(me: Me): LauncherSection[] {
+  return DEFAULT_SECTIONS.filter(s => {
+    const key = LAUNCHER_SECTION[s.id];
+    if (!key || s.id === 'dashboard') return true;
+    const sec = sectionByKey(key);
+    return canOpenPage(me, sec.home) || visibleItems(me, sec).length > 0;
+  });
+}
 import { Home } from './Home';
-import { Icon } from './icons';
 import { Login, takeResetLink, type ResetLink } from '../modules/core/ui/Login';
 import { Users } from '../modules/core/ui/Users';
 import { Settings } from '../modules/core/ui/Settings';
@@ -46,14 +63,15 @@ const SystemHealth = lazy(() => import('../modules/reports/ui/SystemHealth').the
 
 /** فتح شاشة على قسم أو فلتر معين (من كروت لوحة المالك). */
 export type { PageArgs } from './hash-route';
-function PageContent({ page, me, refresh, familyId, openFamily, openDraftEditor, navigate, args = {} }: { page: Page; me: Me; refresh: () => void; familyId?: string; openFamily: (id: string) => void; openDraftEditor: (familyId: string, draftId?: string) => void; navigate: (page: Page, args?: PageArgs) => void; args?: PageArgs }) {
+function PageContent({ page, me, refresh, familyId, openFamily, openDraftEditor, openInvoice, navigate, args = {} }: { page: Page; me: Me; refresh: () => void; familyId?: string; openFamily: (id: string) => void; openDraftEditor: (familyId: string, draftId?: string) => void; openInvoice: (id: string) => void; navigate: (page: Page, args?: PageArgs) => void; args?: PageArgs }) {
   switch (page) {
+    case 'launcher': return <AppLauncher sections={launcherSections(me)} onNavigate={(section) => { const key = LAUNCHER_SECTION[section.id]; if (key) { const t = resolveSectionTarget(me, me.user.id, sectionByKey(key)); navigate(t.page, t.args); } }} />;
     case 'home': return <Home me={me} onNavigate={navigate} />;
     // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
     case 'decisionMetrics': return <><DecisionMetrics /><WeeklySummary /></>;
     case 'reports': return <Reports me={me} initialTab={args.tab} initialBasis={args.basis} />;
     case 'systemHealth': return <SystemHealth me={me} />;
-    case 'families': return <Families me={me} initialId={familyId} />;
+    case 'families': return <Families me={me} initialId={familyId} onOpenInvoice={openInvoice} />;
     case 'pipeline': return <Pipeline me={me} onOpenFamily={openFamily} />;
     case 'teachers': return <Teachers me={me} />;
     case 'trials': return <Trials me={me} />;
@@ -63,7 +81,7 @@ function PageContent({ page, me, refresh, familyId, openFamily, openDraftEditor,
     case 'conversations': return <Conversations me={me} onOpenFamily={openFamily} />;
     case 'broadcasts': return <Broadcasts me={me} />;
     // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
-    case 'billing': return <Billing me={me} initialInvoiceId={familyId} onOpenDraftEditor={openDraftEditor} />;
+    case 'billing': return <Billing me={me} initialInvoiceId={familyId} initialTab={args.tab} onOpenDraftEditor={openDraftEditor} onOpenInvoice={openInvoice} />;
     case 'prices': return <Prices me={me} />;
     case 'financeSettings': return <FinanceSettings me={me} />;
     case 'ledgerReports': return <LedgerReports me={me} />;
@@ -73,7 +91,8 @@ function PageContent({ page, me, refresh, familyId, openFamily, openDraftEditor,
     case 'fxSettings': return <FxRateSettings me={me} />;
     case 'ledgerAudit': return <LedgerAudit me={me} />;
     case 'corrections': return <Corrections me={me} />;
-    case 'issueInvoice': return <IssueInvoice me={me} initialFamilyId={familyId} initialDraftId={args.draft} />;
+    // R1 (QA 5 ديسمبر): بعد الإصدار نروح لصفحة الفاتورة الجديدة — الرابط والهيدر يبقوا للفاتورة الصادرة، مش للمسودة القديمة.
+    case 'issueInvoice': return <IssueInvoice me={me} initialFamilyId={familyId} initialDraftId={args.draft} onIssued={openInvoice} />;
     case 'expenses': return <Expenses me={me} />;
     case 'payroll': return <Payroll me={me} />;
     case 'payrollRead': return <Payroll me={me} mode="read" />;
@@ -84,14 +103,21 @@ function PageContent({ page, me, refresh, familyId, openFamily, openDraftEditor,
     case 'settings': return <Settings canEdit={can(me, 'settings.manage')} canManageMeta={me.user.role==='owner'&&can(me,'settings.manage')} canImportOldChats={me.user.role==='owner'&&can(me,'imports.oldChats.manage')&&can(me,'settings.manage')} onOpenFamily={openFamily} onOpenUsers={canOpenPage(me, 'users') ? () => navigate('users') : undefined} me={me} />;
     case 'account': return <Account me={me} onChanged={refresh} />;
     case 'imports': return <Imports userId={me.user.id} />;
+    case 'wip': return <WipScreen label={wipOwner(familyId)?.item.label ?? pageLabel('wip')} />;
   }
 }
 function SessionShell({ me, refresh, logout }: { me: Me; refresh: () => void; logout: () => void }) {
-  const [logoUrl, setLogoUrl] = useState('/logo.png');
-  useEffect(() => { const ac = new AbortController(); api<{ logo_url?: unknown }>('GET', '/settings/academy', undefined, ac.signal).then((v) => { if (!ac.signal.aborted && typeof v.logo_url === 'string' && v.logo_url.startsWith('/') && !v.logo_url.startsWith('//')) setLogoUrl(v.logo_url); }, () => { /* الافتراضي الشعار الشفاف */ }); return () => ac.abort(); }, []);
   // H1 + قرار أحمد 4 Dec 2026: صفحة ممنوعة على الدور مابتترميش للرئيسية بصمت — بنسيب المسار زي ما هو
   // والريندر بيطلّع رسالة ثابتة تقول إيه اللي حصل ومين صاحب القرار. الرابط بيفضل زي ما المستخدم فتحه.
-  const guarded = (r: RouteState | null): RouteState => r ?? { page: 'home', args: {} };
+  // بند 3 (مواصفة 5 ديسمبر): الهاش مصدر الحقيقة — رابط مش معروف ← الانشر برسالة واضحة، مش رجوع صامت.
+  const [unknownLink, setUnknownLink] = useState(false);
+  const guarded = (r: RouteState | null): RouteState => {
+    if (r && r.page === 'wip' && !wipOwner(r.familyId)) r = null; // بند «قيد التنفيذ» اتشال أو اتسمّى ← زي الرابط المجهول
+    if (r) return r;
+    const raw = window.location.hash.replace(/^#\/?/, '');
+    if (raw) setUnknownLink(true); // هاش مش فاضي ولا معروف
+    return { page: 'launcher', args: {} };
+  };
   const [route, setRoute] = useState<RouteState>(() => {
     if ((isDriveReturn() || isGmailReturn()) && canOpenPage(me, 'settings')) return { page: 'settings', args: {} }; // رجوع OAuth له أولوية
     return guarded(parseHash(window.location.hash)); // الريفرش بيرجع لنفس الشاشة
@@ -99,18 +125,24 @@ function SessionShell({ me, refresh, logout }: { me: Me; refresh: () => void; lo
   const { page, familyId, args } = route;
   // C1: علّم المدخل الحالي بصاحبه عند الإقلاع/الدخول. لازم الرابط الحالي نفسه — السلسلة الفاضية بتشيل الهاش وترجّع الرئيسية.
   useEffect(() => { window.history.replaceState({ who: me.user.id }, '', window.location.href); }, [me.user.id]); // C1: علّم المدخل الحالي بصاحبه عند الإقلاع/الدخول (من غير تغيير الرابط) — مفيش مدخل من غير صاحب
-  const push = (r: RouteState) => { setRoute(r); const h = toHash(r); if (window.location.hash !== h) window.history.pushState({ who: me.user.id }, '', h); }; // M4: كل مدخل متعلّم بصاحبه
+  const push = (r: RouteState) => { setUnknownLink(false); setRoute(r); const h = toHash(r); if (window.location.hash !== h) window.history.pushState({ who: me.user.id }, '', h); }; // M4: كل مدخل متعلّم بصاحبه
+  // آخر صفحة لكل قسم لكل مستخدم (بند 4): بتتسجّل على كل تنقّل — بما فيه الرابط المباشر وBack/Forward.
+  const routeKey = page + ':' + (familyId ?? '') + ':' + JSON.stringify(args);
+  useEffect(() => { rememberPage(me.user.id, route); }, [me.user.id, routeKey]);
   const navigate = (next: Page, nextArgs: PageArgs = {}) => push({ page: next, args: nextArgs });
   const openFamily = (id: string) => { if (canOpenPage(me, 'families')) push({ page: 'families', familyId: id, args: {} }); };
+  // R1: صفحة الفاتورة الصادرة بتيجي من الرابط (#/billing/<id>) — نفس مسار فتح الفاتورة من القايمة.
+  const openInvoice = (id: string) => { if (canOpenPage(me, 'billing')) push({ page: 'billing', familyId: id, args: {} }); };
   const openDraftEditor = (id: string, draftId?: string) => { if (canOpenPage(me, 'issueInvoice')) push({ page: 'issueInvoice', familyId: id, args: draftId ? { draft: draftId } : {} }); }; // «تعديل المسودة» من قائمة الفواتير (طلب أحمد 2:20 ص) — بمُعرّف المسودة نفسه (Gemini 121)
+  const openWip = (slug: string) => push({ page: 'wip', familyId: slug, args: {} }); // بند «قيد التنفيذ»: #/wip/<slug>
   useEffect(() => { // Back/Forward ولينك اتلزق في نفس التاب: المتصفح بيغير الهاش والشل بيتبعه — مفيش خروج ولا شاشة دخول في النص
     const follow = () => setRoute(guarded(parseHash(window.location.hash)));
     const onPop = () => {
       const st = window.history.state as { who?: unknown } | null;
       // D-ADD-01: تنقّل الهاش في نفس المستند بيعمل مدخل جديد بـ state فاضي — ده تنقّل المستخدم نفسه، مش مدخل حد تاني.
       if (st && st.who !== undefined && st.who !== me.user.id) { // M4/C1: رجوع لمدخل مستخدم سابق ← الرئيسية، ممنوع يوصل لشاشة المستخدم السابق
-        window.history.replaceState({ who: me.user.id }, '', '#/');
-        setRoute({ page: 'home', args: {} });
+        window.history.replaceState({ who: me.user.id }, '', '#/launcher');
+        setRoute({ page: 'launcher', args: {} });
         return;
       }
       window.history.replaceState({ who: me.user.id }, '', window.location.href);
@@ -122,24 +154,15 @@ function SessionShell({ me, refresh, logout }: { me: Me; refresh: () => void; lo
     window.addEventListener('hashchange', onHash);
     return () => { window.removeEventListener('popstate', onPop); window.removeEventListener('hashchange', onHash); };
   }, [me]);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const go = (next: Page, nextArgs?: PageArgs) => { setMenuOpen(false); navigate(next, nextArgs); window.scrollTo?.({ top: 0 }); };
-  const group = pageGroup(page);
-  return <div className={menuOpen ? 'shell menu-open' : 'shell'}>
-    <aside className="sidebar" id="app-sidebar">
-      <div className="sidebar-brand"><img src={logoUrl} alt="" /><div><strong>أكاديمية وحي</strong><span>نظام الإدارة</span></div></div>
-      <Navigation me={me} page={page} onNavigate={go} />
-      <div className="sidebar-foot">قرآن · تجويد · دراسات إسلامية</div>
-    </aside>
-    <div className="scrim" onClick={() => setMenuOpen(false)} />
-    <div className="content">
-      <header className="topbar">
-        <button type="button" className="menu-toggle" aria-label="فتح القائمة" aria-expanded={menuOpen} aria-controls="app-sidebar" onClick={() => setMenuOpen(o => !o)}><Icon name="menu" /></button>
-        <div className="topbar-title">{group && <span className="crumb">{group}</span>}<strong>{pageLabel(page)}</strong></div>
-        <div className="user-chip"><span className="who">{me.user.name}<small>{ROLE_LABELS[me.user.role]}</small></span><span className="avatar" aria-hidden="true">{me.user.name.trim().charAt(0)}</span></div>
-        <button type="button" className="logout" onClick={logout}>خروج</button>
-      </header>
-      <main>{canOpenPage(me, page) ? <Suspense fallback={<p role="status">جاري التحميل…</p>}><PageContent key={accessKey(me) + ':' + page + ':' + (familyId ?? '') + ':' + JSON.stringify(args)} page={page} args={args} me={me} refresh={refresh} familyId={familyId} openFamily={openFamily} openDraftEditor={openDraftEditor} navigate={go} /></Suspense> : <p role="alert">الصفحة مش متاحة لحسابك. لو محتاجها كلّم المالك أو المحاسب المسؤول.</p>}</main>
+  const go = (next: Page, nextArgs?: PageArgs) => { navigate(next, nextArgs); window.scrollTo?.({ top: 0 }); };
+  // صفحة الأقسام: الشل بيبقى .launcher-shell والمحتوى .launcher-outlet (ستايل أحمد)
+  return <div className={page === 'launcher' ? 'shell app-shell launcher-shell' : 'shell app-shell'}>
+    <ShellBar me={me} page={page} args={args} familyId={familyId} onNavigate={go} onOpenWip={openWip} onLogout={logout} />
+    <div className={page === 'launcher' ? 'content launcher-outlet' : 'content'}>
+      {page === 'launcher' && unknownLink && <p role="alert" className="shell-route-notice">الرابط اللي اتفتح مش معروف. اتنقلت لصفحة الأقسام — اختار القسم من تحت.</p>}
+      <PanelHost page={page} args={args} familyId={familyId} onNavigate={go} me={me}>
+        <main>{(page === 'wip' ? !!wipOwner(familyId) && canOpenPage(me, wipOwner(familyId)!.section.home) : canOpenPage(me, page)) ? <Suspense fallback={<p role="status">جاري التحميل…</p>}><PageContent key={accessKey(me) + ':' + page + ':' + (familyId ?? '') + ':' + JSON.stringify(args)} page={page} args={args} me={me} refresh={refresh} familyId={familyId} openFamily={openFamily} openDraftEditor={openDraftEditor} openInvoice={openInvoice} navigate={go} /></Suspense> : <p role="alert">الصفحة مش متاحة لحسابك. لو محتاجها كلّم المالك أو المحاسب المسؤول.</p>}</main>
+      </PanelHost>
     </div>
     <AssistantChat page={pageLabel(page)} />
   </div>;

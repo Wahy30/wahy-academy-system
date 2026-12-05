@@ -8,7 +8,7 @@ import { CAIRO_TZ,cairoToday,zonedToUtc } from '../../shared/time';
 import { getUserRef } from '../core/queries';
 import { requireAll,monthParam,type Ctx } from './service';
 import { FAMILY_ROOTS_CTE,firstTouchCte,readActivity } from './acquisition';
-import { monthDayCoverage } from './spend-coverage';
+import { monthDayCoverageBatch } from './spend-coverage';
 import { firstQualifyingPayments,firstNativeCurrencyPayments,type FirstPaymentFact } from './payment-facts';
 import { cohortFacts } from './cohort-facts';
 import { buildDecisionMetrics,type DecisionCurrencyInput,type DecisionMetricsDto,type DecisionReason } from './decision-metrics';
@@ -57,27 +57,34 @@ export async function decisionMetrics(ctx:Ctx,q:Params,now=new Date()):Promise<D
   const savedMetaSpendQuery = ctx.db.prepare(
     "SELECT COUNT(*) AS observed_days, SUM(spend) AS total_minor FROM ad_spend_daily WHERE account='usd' AND created_by='job:meta.pullDailySpend' AND deleted_at IS NULL AND date>=?1 AND date<?2",
   ).bind(from,to).first<{observed_days: number; total_minor: number | null}>();
-  const savedMetaSpend = await savedMetaSpendQuery;
-  const meta_spend = savedMetaSpend && Number.isSafeInteger(savedMetaSpend.total_minor)
-    ? savedMetaSpend : {observed_days: 0, total_minor: null};
   if(end>as_of){
+    const earlyMetaSpend = await savedMetaSpendQuery;
+    const meta_spend = earlyMetaSpend && Number.isSafeInteger(earlyMetaSpend.total_minor) ? earlyMetaSpend : {observed_days: 0, total_minor: null};
     const dto=buildDecisionMetrics({as_of,period,currencies:[]});
     for(const c of dto.currencies)c.metrics=c.metrics.map(v=>({...v,...unavailable('incomplete_period')}));
     return {...dto,meta_spend,spend_coverage:null,attended_trials:unavailable('incomplete_period')};
   }
   // أداء: تكلفة الاكتساب بتتحسب مرة واحدة للشهر (كانت بتتنفذ مرتين، مرة لكل عملة).
-  const [activity,first,cohorts,touches,salesCosts]=await Promise.all([
-    readActivity(ctx.db,from,to,now),firstQualifyingPayments(ctx.db,as_of),cohortFacts(ctx.db,as_of),
-    ctx.db.prepare(firstTouchCte(true)+' SELECT family_id,ad_account,clicked_at FROM first_touch').bind(end).all<FirstTouch>(),
+  // أداء: أول دفعة مؤهّلة و«اللمسة الأولى» كانوا بيتنفذوا مرتين (مرة هنا ومرة جوه cohortFacts)؛ بنحسبهم مرة وبنمرّرهم.
+  const firstP=firstQualifyingPayments(ctx.db,as_of);
+  const touchesP=ctx.db.prepare(firstTouchCte(true)+' SELECT family_id,ad_account,clicked_at FROM first_touch').bind(end).all<FirstTouch>();
+  const [activity,first,cohorts,touches,salesCosts,savedMetaSpend]=await Promise.all([
+    readActivity(ctx.db,from,to,now),firstP,
+    Promise.all([firstP,touchesP]).then(([f,t])=>cohortFacts(ctx.db,as_of,3,{first:f,touches:t.results})),
+    touchesP,
     salesCostByCurrency(ctx.db,month),
+    savedMetaSpendQuery,
   ]);
+  const meta_spend = savedMetaSpend && Number.isSafeInteger(savedMetaSpend.total_minor) ? savedMetaSpend : {observed_days: 0, total_minor: null};
+  // أداء: تغطية الشهر للعملتين في رحلة واحدة بدل رحلة لكل عملة.
+  const coverageByAccount=await monthDayCoverageBatch(ctx.db,['usd','egp'],month,now);
   const complement=new Set<Currency>();
   // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
   // Day presence is not source completeness or financial reconciliation.
   const spend_coverage:NonNullable<DecisionMetricsDto['spend_coverage']>={};
   const currencies=await Promise.all(CURRENCIES.map(async(currency):Promise<DecisionCurrencyInput>=>{
     const account=currency==='USD'?'usd':'egp',c=cohorts.find(r=>r.month===month&&r.currency===currency),total=activity.find(r=>r.level==='total'&&r.currency===currency&&r.ad_account===account);
-    const coverage=await monthDayCoverage(ctx.db,account,month,now),salesCostMinor=salesCosts===null?null:salesCosts[currency]??0;
+    const coverage=coverageByAccount[account],salesCostMinor=salesCosts===null?null:salesCosts[currency]??0;
     const {day_coverage_complete,observed_days,expected_days,basis,reason_code}=coverage;
     spend_coverage[currency]=(total?.observed_days??0)===observed_days?{day_coverage_complete,observed_days,expected_days,basis,reason_code}:null;
     const paid=periodFlowPaidFamilies(first,touches.results,month,currency);

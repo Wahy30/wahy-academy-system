@@ -4,7 +4,7 @@
 import { cairoToday } from '../../shared/time';
 import type { LedgerStageCtx } from './ledger-posting';
 import { conflict } from './validation';
-const nextMonth=(d:string)=>{const y=Number(d.slice(0,4)),m=Number(d.slice(5,7));return String(y+(m===12?1:0)).padStart(4,'0')+'-'+String(m===12?1:m+1).padStart(2,'0')+'-01';};
+export const nextMonth=(d:string)=>{const y=Number(d.slice(0,4)),m=Number(d.slice(5,7));return String(y+(m===12?1:0)).padStart(4,'0')+'-'+String(m===12?1:m+1).padStart(2,'0')+'-01';};
 export async function deferralDay(ctx:LedgerStageCtx,day:string){
   const first=day.slice(0,7),today=cairoToday(ctx.now);
   const last=await ctx.db.prepare('SELECT MAX(period) AS period FROM ledger_effective_period_locks WHERE period>=?1').bind(first).first<{period:string|null}>();

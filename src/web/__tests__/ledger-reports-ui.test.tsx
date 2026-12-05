@@ -25,6 +25,8 @@ describe('ledger reports screen', () => {
     await act(async () => root.render(<LedgerReports me={me('admin')} />));
     const url = String(fetch.mock.calls.find(([u]) => String(u).includes('/reports'))![0]);
     expect(url).toContain('currency=USD'); expect(url).toContain('kind=trial_balance');
+    // صياغة أحمد (4 Dec 2026): «15 حسابًا محاسبيًا · 748 سطر قيد» بدل «15 صف من 748 سطر».
+    expect(host.textContent).toContain('1 حسابًا محاسبيًا · 2 سطر قيد');
     await act(async () => { (host.querySelector('button[aria-expanded]') as HTMLButtonElement).click(); });
     expect(host.textContent).toContain('معروض أول 1 سطر بس');
   });
@@ -53,7 +55,32 @@ describe('ledger reports screen', () => {
     expect(String(post[0])).toContain('/billing/ledger/periods/'); expect(JSON.parse(String(post[1]!.body))).toMatchObject({ action: 'close', expected_version: 0, expected_locked: false });
   });
 
-  it('عمود «الرقم» في ميزان المراجعة وقائمة الدخل، والاسم بيتطبع مرة واحدة لو الفئة نفس الحساب (بنود ٤ و٥)', async () => {
+  // QA 4 Dec 2026: فشل جلب أسماء الحسابات كان بيتبلع بصمت — بقى تحذير ظاهر مع إعادة محاولة.
+  it('when account names fail to load it says so and offers a retry instead of failing silently', async () => {
+    let fail = true;
+    const fetch = vi.fn(async (u: string) => {
+      if (String(u).includes('/billing/ledger/accounts')) return fail ? json({ error: { code: 'internal' } }, 500) : json({ accounts: [{ code: 'receivable', label: 'مدينو الرسوم الدراسية (الأسر)', number: '1040' }] });
+      return String(u).includes('/checklist') ? json(checklist(false)) : String(u).includes('/reports') ? json(report) : json({});
+    });
+    vi.stubGlobal('fetch', fetch);
+    await act(async () => root.render(<LedgerReports me={me('owner')} />));
+    expect(host.querySelector('[data-account-names-error]')?.textContent).toContain('تعذّر تحميل أسماء الحسابات');
+    fail = false;
+    await act(async () => { Array.from(host.querySelectorAll('button')).find((b) => b.textContent === 'إعادة المحاولة')!.click(); });
+    expect(host.querySelector('[data-account-names-error]')).toBeNull();
+    expect(fetch.mock.calls.filter(([u]) => String(u).includes('/billing/ledger/accounts'))).toHaveLength(2);
+  });
+
+  // QA 4 Dec 2026: الأدمن بياخد 403 من /billing/ledger/accounts — التحذير كان بيظهر رغم إن الأسماء جاية من التقرير.
+  it('as admin it never asks for the account catalog and shows no failure banner', async () => {
+    const fetch = vi.fn(async (u: string) => String(u).includes('/checklist') ? json(checklist(false)) : String(u).includes('/reports') ? json(report) : json({}));
+    vi.stubGlobal('fetch', fetch);
+    await act(async () => root.render(<LedgerReports me={me('admin')} />));
+    expect(fetch.mock.calls.filter(([u]) => String(u).includes('/billing/ledger/accounts'))).toHaveLength(0);
+    expect(host.querySelector('[data-account-names-error]')).toBeNull();
+  });
+
+  it('عمود «الرقم» في ميزان المراجعة والأرباح والخسائر، والاسم بيتطبع مرة واحدة لو الفئة نفس الحساب (بنود ٤ و٥)', async () => {
     const twice = { ...report, rows: [{ ...report.rows[0], key: '["d"]', account_code: 'discount', account_number: '5020', account_label: 'خصم مسموح به', category_code: 'discount', category_label: 'خصم مسموح به', source_type: 'invoice' }] };
     const fetch = vi.fn(async (u: string) => String(u).includes('/billing/ledger/accounts') ? json({ accounts: [] }) : String(u).includes('/checklist') ? json(checklist(false)) : String(u).includes('/reports') ? json(twice) : json({}));
     vi.stubGlobal('fetch', fetch);

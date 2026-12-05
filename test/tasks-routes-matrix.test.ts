@@ -10,7 +10,7 @@ import { call, count } from './support/harness';
 import { createCard, frt, req, resetFamilies } from './support/families-harness';
 
 const url='/api/tasks', at='2027-01-15T12:00:00.000Z', earlier='2027-01-14T12:00:00.000Z';
-const grants={owner:'all',admin:'all',sales:'own',coordinator:'all',marketing:null,teacher:null} as const;
+const grants={owner:'all',admin:'all',sales:'own',coordinator:'all',accountant:null,marketing:null,teacher:null} as const;
 // Cast solely so the regression suite compiles against the pre-change permission union as well.
 const permission='tasks.read' as Permission;
 const read=(path:string,role:Role)=>call(frt,'GET',url+path,{role});

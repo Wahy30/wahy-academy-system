@@ -4,7 +4,7 @@ import { canReturn, invoiceDocument, returnToDraft, type InvoiceDocument } from 
 
 /**
  * إرجاع الفاتورة لمسودة — قرار أحمد 4 Dec 2026 (رِلي المنسق 2:43 ص، بند 7): مسار الإلغاء المباشر القديم اتشال من
- * الواجهة (كان بيوعد بعكس الدفعات تلقائيًا). المسار المعتمد (Option A): عكس الدفعة من «المتأخرات والتصحيحات» ←
+ * الواجهة (كان بيوعد بعكس الدفعات تلقائيًا). المسار المعتمد (Option A): عكس الدفعة من «المدينون المتأخرون» ←
  * إرجاع الفاتورة لمسودة من هنا ← إلغاء المسودة البديلة. السيرفر لسه بيحرس على الرصيد المطبق/الإشعار الدائن.
  */
 export function InvoiceLifecycle({me,id,onClose,onChanged,onEditDraft}:{me:Me;id:string;onClose:()=>void;onChanged?:()=>void;onEditDraft?:(familyId:string,draftId:string)=>void}){
@@ -35,7 +35,7 @@ export function InvoiceLifecycle({me,id,onClose,onChanged,onEditDraft}:{me:Me;id
     {loadError&&<p role="alert" className="billing-notice">{loadError}</p>}
     {ready&&!canReturnNow&&<p className="hint">مفيش إجراء متاح للفاتورة دي بحسابك الحالي{hasCredit?'، لأن اتطبق عليها رصيد من الأسرة':''}{hasPay&&!hasCredit?'، لأن عليها دفعات مسجلة':''}.</p>}
     {canReturnNow&&(retOpen?<div className="screen-actions open-invoice-void" role="group" aria-label="إرجاع الفاتورة لمسودة"><label>سبب الإرجاع (من 3 لـ300 حرف — هيظهر في سجل التغييرات)<input value={retReason} onChange={e=>setRetReason(e.target.value)}/></label><button type="button" className="billing-danger" disabled={retReason.trim().length<3||retBusy} onClick={doReturn}>تأكيد الإرجاع لمسودة</button><button type="button" className="link" onClick={()=>setRetOpen(false)}>تراجع</button></div>:<p className="open-invoice-void"><button type="button" className="link" onClick={()=>setRetOpen(true)}>إرجاع لمسودة</button></p>)}
-    {hasPay&&!hasCredit&&<p className="hint" data-pay-block>الفاتورة عليها دفعات مسجلة. اعكس الدفعة الأول من «المتأخرات والتصحيحات» ← «عكس دفعة»، وبعدها ارجع الفاتورة لمسودة من هنا.</p>}
+    {hasPay&&!hasCredit&&<p className="hint" data-pay-block>الفاتورة عليها دفعات مسجلة. اعكس الدفعة الأول من «المدينون المتأخرون» ← «عكس دفعة»، وبعدها ارجع الفاتورة لمسودة من هنا.</p>}
     {hasCredit&&<p className="hint" data-void-credit>مينفعش ترجع الفاتورة لمسودة، لأن اتطبق عليها رصيد من الأسرة. عكس تطبيق الرصيد مش متاح حاليًا.</p>}
     {note&&<p role="status" className="billing-notice">{note}</p>}
     <div className="screen-actions"><button type="button" className="link" onClick={onClose}>إغلاق</button></div>

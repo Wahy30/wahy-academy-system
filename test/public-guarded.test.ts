@@ -36,6 +36,8 @@ const authLike: ModuleImpl = {
     async logout_session() {},
     // stubs for the phase 4 routes (/email/unsubscribe, /portal/*); real guards tested in phase4-email/phase4-portal.test.ts
     async signed_link() {},
+    // مراجعة 4 Dec 2026: مسار فتح رابط البوابة بقى ليه guard لوحده (حد المحاولات قبل التوقيع).
+    async portal_verify() {},
     async portal_session() {},
     async webhook_signature(c) {
       if (c.req.header('x-test-signature') !== 'valid') throw new ApiError('unauthorized', 'bad signature');

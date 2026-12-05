@@ -67,7 +67,7 @@ describe('cron visibility through the registered health route',()=>{
       expect(body.db.read).toBe(body.db.wrote);
       expect(body).not.toHaveProperty('failed_jobs_by_name');expect(body).not.toHaveProperty('unregistered_failed_job_count');
       expect(raw).not.toContain(secret);expect(raw).not.toContain(unknown);
-      const publicHealth=await call(rt,'GET','/api/health',{});expect(publicHealth.status).toBe(200);expect(await publicHealth.json()).toEqual({ok:true,build:'unknown'});
+      const publicHealth=await call(rt,'GET','/api/health',{});expect(publicHealth.status).toBe(200);expect(await publicHealth.json()).toEqual({ok:true,env:'local',build:'unknown'});
     }finally{for(const id of ids)await env.DB.prepare('DELETE FROM jobs WHERE id=?1').bind(id).run();}
   });
   it('owner and admin read fresh attempt, result and duration; an old daily run does not create a two-hour alert',async()=>{

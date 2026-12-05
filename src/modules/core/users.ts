@@ -1,4 +1,5 @@
 // شاشة المستخدمين (المالك بس — users.manage) + حسابي (account.self). جزء من service وحدة core.
+import { REASON_TEXT } from '../../shared/reason-text';
 import { MAX_NAME_UNITS, normalizedText } from '../../shared/text';
 import { assertNoAssignments } from '../../worker/teacher-assignments';
 import { ApiError } from '../../contracts/api';
@@ -31,14 +32,15 @@ export interface UserView {
   updated_at: string;
 }
 
-const VIEW_COLS = `id, name, username, email, role, active, totp_secret_enc IS NOT NULL AS totp_enabled, last_login_at, updated_at`;
+// الدور الفعلي بييجي من role_key (المحاسب)، والدور القديم role بيفضل للتوافق وقيد الجدول.
+const VIEW_COLS = `id, name, username, email, COALESCE(role_key, role) AS role, active, totp_secret_enc IS NOT NULL AS totp_enabled, last_login_at, updated_at`;
 
 /** إيميل الموظف (تعليمات أحمد ٣ ديسمبر): إجباري في الإنشاء والتعديل — عليه بتيجي رسالة «نسيت كلمة السر». */
 const USER_EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[^\s@<>"']+$/;
 function checkEmail(v: unknown): string {
   const e = typeof v === 'string' ? v.trim().toLowerCase() : '';
-  if (!e) throw new ApiError('validation', 'email required');
-  if (!USER_EMAIL_RE.test(e) || e.length > 120) throw new ApiError('validation', 'enter a valid email');
+  if (!e) throw new ApiError('validation', REASON_TEXT.field_required, 'field_required', 'email');
+  if (!USER_EMAIL_RE.test(e) || e.length > 120) throw new ApiError('validation', REASON_TEXT.field_invalid_format, 'field_invalid_format', 'email');
   return e;
 }
 async function emailTaken(db: D1Database, email: string, exceptId: string | null): Promise<boolean> {
@@ -54,7 +56,7 @@ const toView = (r: ViewRow): UserView => ({
 
 function checkPassword(p: unknown): string {
   if (typeof p !== 'string' || p.length < PASSWORD_MIN || p.length > 200) {
-    throw new ApiError('validation', `password must be ${PASSWORD_MIN}-200 characters`);
+    throw new ApiError('validation', REASON_TEXT.field_invalid_format, 'field_invalid_format', 'password');
   }
   return p;
 }
@@ -64,7 +66,7 @@ function checkRole(r: unknown): Role {
 }
 function checkName(n: unknown): string {
   // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
-  try{return normalizedText(n,'name',MAX_NAME_UNITS,true);}catch(e){if(!(e instanceof ApiError))throw e;throw new ApiError('validation','name required (max '+MAX_NAME_UNITS+')');}
+  try{return normalizedText(n,'name',MAX_NAME_UNITS,true);}catch(e){if(!(e instanceof ApiError))throw e;throw new ApiError('validation', REASON_TEXT.field_required, 'field_required', 'name');}
 }
 
 export async function getUserView(db: D1Database, id: string): Promise<UserView | null> {
@@ -79,31 +81,34 @@ export async function listUsers(db: D1Database, rawLimit?: string): Promise<User
   return results.map(toView);
 }
 
+/** العمود القديم بيقبل ست أدوار بس؛ المحاسب بيتسجل فيه 'coordinator' والدور الفعلي في role_key. */
+const baseRole = (role: Role): string => role === 'accountant' ? 'coordinator' : role;
 export async function createUser(db: D1Database, tx: Tx, input: Record<string, unknown>, now: Date): Promise<UserView> {
   const name = checkName(input.name);
   const username = typeof input.username === 'string' ? input.username.trim() : '';
-  if (!USERNAME_RE.test(username)) throw new ApiError('validation', 'username: 3-40 of a-z 0-9 . _ -');
+  if (!USERNAME_RE.test(username)) throw new ApiError('validation', REASON_TEXT.field_invalid_format, 'field_invalid_format', 'username');
   const role = checkRole(input.role);
+  // الدور المخزّن في العمود القديم: المحاسب بيتسجل 'coordinator' عشان قيد الجدول، والفعلي في role_key.
   // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
   if (input.active !== undefined && typeof input.active !== 'boolean') throw new ApiError('validation', 'active must be true or false');
   const password = checkPassword(input.password);
   const email = checkEmail(input.email);
   const exists = await db.prepare('SELECT 1 AS x FROM users WHERE username = ?1').bind(username).first();
-  if (exists) throw new ApiError('conflict', 'username already taken');
-  if (await emailTaken(db, email, null)) throw new ApiError('conflict', 'email already used');
+  if (exists) throw new ApiError('conflict', REASON_TEXT.duplicate_record, 'duplicate_record', 'username');
+  if (await emailTaken(db, email, null)) throw new ApiError('conflict', REASON_TEXT.duplicate_record, 'duplicate_record', 'email');
   // وسباق الإنشاء المتزامن بيترجم لـ 409 مش 500 (نتيجة QA على 02k).
   const id = ulid();
   const at = now.toISOString();
   tx.run(
-    `INSERT INTO users (id, name, username, email, password_hash, role, active, created_at, created_by, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?7)`,
-    [id, name, username, email, await hashPassword(password), role, at, tx.actor],
+    `INSERT INTO users (id, name, username, email, password_hash, role, role_key, active, created_at, created_by, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?9, ?6, 1, ?7, ?8, ?7)`,
+    [id, name, username, email, await hashPassword(password), role, at, tx.actor, baseRole(role)],
     { entity: 'users', entityId: id, action: 'create', after: { name, username, email, role, active: true } },
   );
   try {
     await tx.commit();
   } catch (e) {
-    if (String(e).includes('UNIQUE')) throw new ApiError('conflict', 'username already taken');
+    if (String(e).includes('UNIQUE')) throw new ApiError('conflict', REASON_TEXT.duplicate_record, 'duplicate_record', 'username');
     throw e;
   }
   return (await getUserView(db, id))!;
@@ -126,11 +131,11 @@ export async function updateUser(db: D1Database, tx: Tx, actorUserId: string, id
   if (input.active !== undefined && typeof input.active !== 'boolean') throw new ApiError('validation', 'active must be true or false');
   const active = input.active === undefined ? before.active : input.active;
   // حساب قديم من غير إيميل: أي تعديل يستلزم تضيفه الأول — ما عدا التعطيل، لازم يفضل متاح للطوارئ (Dot على 87748b6).
-  if (!email && !(input.active === false && input.name === undefined && input.role === undefined && input.email === undefined)) throw new ApiError('validation', 'email required');
-  if (email && email !== before.email && await emailTaken(db, email, id)) throw new ApiError('conflict', 'email already used'); // الاستعادة بتحتاج تطابق حساب واحد بالظبط
-  if (id === actorUserId && (role !== before.role || !active)) throw new ApiError('validation', 'you cannot change your own role or deactivate yourself');
+  if (!email && !(input.active === false && input.name === undefined && input.role === undefined && input.email === undefined)) throw new ApiError('validation', REASON_TEXT.field_required, 'field_required', 'email');
+  if (email && email !== before.email && await emailTaken(db, email, id)) throw new ApiError('conflict', REASON_TEXT.duplicate_record, 'duplicate_record', 'email'); // الاستعادة بتحتاج تطابق حساب واحد بالظبط
+  if (id === actorUserId && (role !== before.role || !active)) throw new ApiError('validation', REASON_TEXT.not_permitted, 'not_permitted');
   const losesOwner = before.role === 'owner' && before.active && (role !== 'owner' || !active);
-  if (losesOwner && (await activeOwners(db)) <= 1) throw new ApiError('conflict', 'at least one active owner is required');
+  if (losesOwner && (await activeOwners(db)) <= 1) throw new ApiError('conflict', REASON_TEXT.last_owner, 'last_owner');
 
   // M-06 (مراجعة PR #8): حساب مدرس مربوط بملف نشط عليه حجوزات جاية ← تعطيله أو تغيير دوره ممنوع (409 بالعدد) لحد ما
   // الحجوزات تتنقل. الطوارئ: تعليق الملف من /teachers/:id/suspend الأول (فوري)، وبعدها تعطيل الحساب هنا بيعدي.
@@ -146,8 +151,8 @@ export async function updateUser(db: D1Database, tx: Tx, actorUserId: string, id
   if (losesOwner) tx.assert("SELECT 1 WHERE (SELECT COUNT(*) FROM users WHERE role = 'owner' AND active = 1 AND deleted_at IS NULL AND id <> ?1) >= 1", [id]);
   const at = now.toISOString();
   tx.run(
-    `UPDATE users SET name = ?2, role = ?3, email = ?4, active = ?5, updated_at = ?6 WHERE id = ?1 AND updated_at = ?7`,
-    [id, name, role, email, active ? 1 : 0, at, before.updated_at],
+    `UPDATE users SET name = ?2, role = ?8, role_key = ?3, email = ?4, active = ?5, updated_at = ?6 WHERE id = ?1 AND updated_at = ?7`,
+    [id, name, role, email, active ? 1 : 0, at, before.updated_at, baseRole(role)],
     { entity: 'users', entityId: id, action: 'update', before: { name: before.name, role: before.role, email: before.email, active: before.active }, after: { name, role, email, active } },
   );
   if (role !== before.role || active !== before.active) {
@@ -267,7 +272,7 @@ export async function changeOwnPassword(db: D1Database, tx: Tx, req: Request, us
   if (typeof input.current !== 'string' || !(await verifyPassword(input.current, row.password_hash))) {
     recordFailure(tx, keys, now, 'bad_current_password');
     await tx.commit();
-    throw new ApiError('validation', 'current password is wrong');
+    throw new ApiError('validation', REASON_TEXT.wrong_password, 'wrong_password', 'current_password');
   }
   const next = checkPassword(input.next);
   // t22 audit: commit only if the hash we verified is still current, so an in-flight change can't overwrite a concurrent owner reset.
@@ -293,7 +298,7 @@ export interface ResetRequestResult { status: 'sent' | 'cooldown' | 'not_found';
 export async function requestPasswordReset(db: D1Database, tx: Tx, req: Request, input: Record<string, unknown>, now: Date): Promise<ResetRequestResult> {
   if (Object.keys(input).some((k) => k !== 'email')) throw new ApiError('validation', 'unexpected fields');
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
-  if (!USER_EMAIL_RE.test(email) || email.length > 120) throw new ApiError('validation', 'enter a valid email'); // خطأ صيغة بس — مش كشف تسجيل
+  if (!USER_EMAIL_RE.test(email) || email.length > 120) throw new ApiError('validation', REASON_TEXT.field_invalid_format, 'field_invalid_format', 'email'); // خطأ صيغة بس — مش كشف تسجيل
   // رِلي المنسق 2:20:45 (Dot round55): الرد الصريح بيكشف وجود حساب لأي حد بيضرب الـ API، فكل طلب بيتحسب على الـ IP — ٥ في ٥ دقايق ← قفل ٥ دقايق (مفتاح منفصل عن قفل الدخول).
   const resetKey = await resetIpKey(req);
   await assertNotLocked(db, [resetKey], now);

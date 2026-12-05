@@ -3,6 +3,7 @@
 // clearing down at the reference rate, the difference to the actual EGP received booked to fx_difference: debit = loss, credit = gain).
 // Reference rate = latest USD to EGP rate on or before the posting date; without one the conversion is refused (record the rate first).
 import { cairoToday } from '../../shared/time';
+import { ledgerSourceOff } from '../../shared/reason-text';
 import { isId,invalid,conflict } from './validation';
 import type { Ctx } from './service';
 import { fields,date,ledgerAuth,guardActor,ledgerConflict } from './ledger-common';
@@ -11,15 +12,21 @@ import { DIRECTION_BOUNDS as FX_BOUNDS,FX_RATE_SCALE } from './exchange-rates';
 import type { Currency } from '../../contracts/types';
 
 const CATEGORY_SQL="SELECT id FROM financial_category_history WHERE category_id='fc_fx_difference' AND active=1 ORDER BY version DESC LIMIT 1"; // latest active version (recordGatewayFee pattern), never a pinned id
-interface Acct{id:string;account_type:string;active:number;is_cash_type:number}
+interface Acct{id:string;code:string;account_type:string;active:number;is_cash_type:number}
+// حسابات «تحت التحصيل لدى البوابات» (in-transit) مش بتتستخدم كطرف في تحويل عملة يدوي: الفلوس لسه ما وصلتش خزنة.
+const IN_TRANSIT_CODE='gateway';
 const amt=(v:unknown,what:string):number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>0?v:invalid(what+' must be a positive integer in minor units');
+// أسماء عربية لمصادر اليومية: الرسالة مالهاش أي معرّف إنجليزي ظاهر للموظف (قاعدة أحمد في رسائل الخطأ).
+const SOURCE_LABEL:Record<string,string>={fx_conversion:'تحويل عملة',opening_balance:'رصيد افتتاحي',account_transfer:'تحويل بين حسابين',gateway_fee:'رسوم البوابة',owner_drawings:'سحب المالك',owner_contributions:'إيداع المالك'};
 async function requireSource(ctx:Ctx,code:string){
-  if(!await ctx.db.prepare('SELECT 1 FROM financial_source_types WHERE code=?1 AND active=1').bind(code).first())return conflict('ledger source "'+code+'" is switched off; the owner enables it in the ledger sources screen');
+  if(!await ctx.db.prepare('SELECT 1 FROM financial_source_types WHERE code=?1 AND active=1').bind(code).first())return conflict(ledgerSourceOff(SOURCE_LABEL[code]??'اليومية'),'ledger_source_switched_off');
 }
-async function cashAccount(ctx:Ctx,id:unknown,what:string):Promise<string>{
+async function cashAccount(ctx:Ctx,id:unknown,what:string,opts:{noInTransit?:boolean}={}):Promise<string>{
   if(typeof id!=='string'||!id)return invalid(what+' account required');
-  const a=await ctx.db.prepare('SELECT id,account_type,active,is_cash_type FROM ledger_accounts WHERE id=?1').bind(id).first<Acct>();
+  const a=await ctx.db.prepare('SELECT id,code,account_type,active,is_cash_type FROM ledger_accounts WHERE id=?1').bind(id).first<Acct>();
   if(!a||a.active!==1||a.account_type!=='asset'||a.is_cash_type!==1)return conflict(what+' account must be an active cash, bank or gateway account');
+  // عيب 1030 (5 ديسمبر): التحويل اليدوي مايخرجش من حساب «تحت التحصيل» — الدفعة بتتحط على حساب طريقة الدفع، والتحصيل بيتقفل لما تتحول للنقدية.
+  if(opts.noInTransit&&a.code===IN_TRANSIT_CODE)return conflict(what+' account is gateway clearing (in transit); move it to cash or bank first, it cannot be converted directly');
   return a.id;
 }
 const line=(account_id:string,currency:Currency,debit:number,credit:number,category_version_id:string|null=null)=>({account_id,category_version_id,currency,debit,credit,reverses_line_id:null});
@@ -38,7 +45,7 @@ export async function convertCurrency(ctx:Ctx,input:unknown){
   const args=await ledgerAuth(ctx);await requireSource(ctx,'fx_conversion');
   const v=fields(input,['conversion_id','usd_account_id','egp_account_id','usd_amount','egp_amount','posting_date']);
   if(!isId(v.conversion_id))return invalid('conversion_id must be a ULID');
-  const usdAcct=await cashAccount(ctx,v.usd_account_id,'USD'),egpAcct=await cashAccount(ctx,v.egp_account_id,'EGP');
+  const usdAcct=await cashAccount(ctx,v.usd_account_id,'USD',{noInTransit:true}),egpAcct=await cashAccount(ctx,v.egp_account_id,'EGP',{noInTransit:true});
   if(usdAcct===egpAcct)return invalid('conversion needs two different accounts');
   const usd=amt(v.usd_amount,'usd_amount'),egp=amt(v.egp_amount,'egp_amount'),day=futureCheck(ctx,date(v.posting_date));
   // Codex on PR #24: the reference rate persists with the conversion; a replay recomputes from the stored rate,

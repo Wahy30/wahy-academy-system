@@ -136,7 +136,7 @@ describe('3D1 future date policy',()=>{
     await setting(skewKey,'0');const {f,ids}=await fixture(1),future=new Date(Date.now()+120000).toISOString(),message='paid_at must not be more than 0 minutes in the future';
     const before=await snapshot();
     for(const [path,role,n] of [['/api/billing/payments','admin',1],['/api/billing/payment-requests','sales',2]] as const){
-      const r=await call(frt,'POST',path,{role,body:body(f,ids,n,future)});expect(r.status).toBe(400);expectErrorBody(await r.json(),'validation',message,'field_invalid_format');
+      const r=await call(frt,'POST',path,{role,body:body(f,ids,n,future)});expect(r.status).toBe(400);expectErrorBody(await r.json(),'validation',message,'paid_at_future');
       expect(await snapshot()).toEqual(before);
     }
     expect((await call(frt,'POST','/api/billing/payment-requests',{role:'sales',body:body(f,ids,3,at)})).status).toBe(200);

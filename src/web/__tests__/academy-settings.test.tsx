@@ -15,7 +15,7 @@ it('owner edits the academy details and saves them with one PATCH', async () => 
   await set(inputs[4]!, 'a@b.co');
   await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   expect(calls.filter(c => c.method === 'PATCH')).toHaveLength(1); expect((calls.find(c => c.method === 'PATCH')!.body as Record<string, string>).email).toBe('a@b.co');
-  expect(host.querySelector('[role=status]')?.textContent).toContain('تم الحفظ');
+  expect(host.querySelector('[role=status]')?.textContent).toContain('اتحفظ. الفواتير الجديدة هتقرأ البيانات دي.');
 });
 it('a bad value names the field in Arabic and sends nothing', async () => {
   fake(); await act(async () => root.render(<AcademySettings canEdit />));
@@ -28,7 +28,7 @@ it('a bad value names the field in Arabic and sends nothing', async () => {
 it('a server rejection shows a visible reason, and a non-owner sees disabled fields with no save button', async () => {
   fake(400); await act(async () => root.render(<AcademySettings canEdit />));
   await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
-  expect(host.querySelector('[role=alert]')?.textContent).toContain('لم يتم الحفظ');
+  expect(host.querySelector('[role=alert]')?.textContent).toContain('ما اتحفظش. راجع القيم');
   act(() => root.unmount()); root = createRoot(host); fake(); await act(async () => root.render(<AcademySettings canEdit={false} />));
   expect([...host.querySelectorAll('input,textarea')].every(e => (e as HTMLInputElement).disabled)).toBe(true); expect(host.querySelector('button[type=submit]')).toBeNull();
 });

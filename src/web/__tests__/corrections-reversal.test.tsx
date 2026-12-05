@@ -61,7 +61,7 @@ describe('payment reversal form', () => {
     // ChatGPT M206-M02: رسالة نجاح خاصة بالوضع + حالة كل فاتورة متأثرة ورصيدها الفعلي بعد التحديث.
     expect(section().textContent).toContain('اتعكست الدفعة كتصحيح نقدي مسجل في الدفاتر');
     expect(section().textContent).not.toContain('والفواتير رجعت مفتوحة بالمبلغ ده');
-    expect(section().textContent).toContain('مفتوحة');
+    expect(section().textContent).toContain('غير مسددة');
   });
   it('to_credit success says the amount became family credit, not a cash refund, and shows the resulting invoice state', async () => {
     await act(async () => root.render(<Corrections me={me} />));
@@ -72,7 +72,7 @@ describe('payment reversal form', () => {
     await act(async () => section().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
     await act(async () => button('اعكس الدفعة').click());
     expect(section().textContent).toContain('المبلغ بقى رصيد للأسرة، مش مرتجع نقدي');
-    expect(section().textContent).toContain('مفتوحة');
+    expect(section().textContent).toContain('غير مسددة');
   });
   it('Dot 13: the recorder cannot reverse their own payment — the notice names that, not the generic permission text', async () => {
     fetch.mockImplementation(async (u: string, init?: RequestInit) => {

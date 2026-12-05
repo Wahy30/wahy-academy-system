@@ -8,7 +8,8 @@ export interface ReportRow { key: string; account_code: string | null; account_n
 export interface Report { kind: ReportKind; currency: Cur; period_start: string | null; period_end: string; total: Record<string, number>; line_count: number; row_count: number; rows: ReportRow[]; next_cursor: string | null }
 export interface JournalDetail { journal: { id: string; source_type: string; source_id: string; posting_kind: string; posting_date: string; currency: Cur }; lines: LedgerLine[]; total: { debit: number; credit: number }; source: { source_type: string; available: boolean } }
 export interface Checklist { period: string; version: number; locked: boolean; issue_count: number; draft_journal_count: number; ready: boolean; can_close: boolean; can_reopen: boolean }
-export const canReadLedgerReports = (me: Me) => (me.user.role === 'owner' || me.user.role === 'admin') && permissionScope(me, 'billing.read') === 'all' && permissionScope(me, 'billing.recordPayment') === 'all';
+// QA المحاسب 5 ديسمبر: قراءة الحالة والعدّادات بالصلاحية (billing.read + billing.recordPayment + billing.periodClose)، والإقفال والفتح لسه للمالك (canChangePeriodLock).
+export const canReadLedgerReports = (me: Me) => permissionScope(me, 'billing.read') === 'all' && permissionScope(me, 'billing.recordPayment') === 'all';
 export const canChangePeriodLock = (me: Me) => me.user.role === 'owner' && canReadLedgerReports(me);
 const bad = () => new HttpError(500, 'internal');
 const int = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);

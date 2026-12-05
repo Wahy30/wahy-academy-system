@@ -10,6 +10,7 @@ import { TxImpl } from '../src/worker/tx';
 import { buildRuntime } from '../src/worker/registry';
 import { dispatchEvent } from '../src/worker/outbox';
 import { def, module } from '../src/modules/billing/module';
+import { module as chatterModule } from '../src/modules/chatter/module';
 import { issueInvoice } from '../src/modules/billing/invoice-issuance';
 import { record, type Ctx } from '../src/modules/billing/service';
 import { createCreditNote, confirmCreditNote } from '../src/modules/billing/credit-notes';
@@ -29,7 +30,7 @@ const HAS_ORACLE = !!ORACLE.ODOO_SAMPLE && !!ORACLE.ODOO_EXPECTED;
 const DAYS = ['2025-02-09', '2025-02-10', '2025-02-11', '2025-02-12', '2025-02-13', '2025-02-14', '2025-02-15'];
 const JOURNALS = ['خزينة الصيدلية', 'خزينة الكونتر', 'الخزينة الرئيسية', 'خزينة عيادة الأسنان', 'بنك مصر'];
 
-const rt = buildRuntime([module]);
+const rt = buildRuntime([module,chatterModule]);
 const owner: Principal = { kind: 'user', userId: 'u_owner', role: 'owner' };
 const admin: Principal = { kind: 'user', userId: 'u_admin', role: 'admin' };
 function ctxAt(instant: string, p: Principal): Ctx {

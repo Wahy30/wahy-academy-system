@@ -110,7 +110,7 @@ export async function loadMonthly(me:Me,month:string|null,signal:AbortSignal):Pr
 // System health (T10-07): owner/admin only, observational.
 export type HealthStatus='ok'|'stale'|'failed'|'unknown';
 export type CronSignal={status:HealthStatus;at:string|null;lastSuccessAt:string|null;ageMs:Measure;thresholdMs:Measure};
-export type SystemHealth={asOf:string;cron:{every5m:CronSignal;daily:CronSignal};events:{status:HealthStatus;failed:Measure;retryable:Measure};jobs:{status:HealthStatus;queued:Measure;running:Measure;failed:Measure};dailyStats:{status:HealthStatus;stale:number;total:number};alerts:{status:HealthStatus;open:Measure}};
+export type SystemHealth={asOf:string;cron:{every5m:CronSignal;daily:CronSignal};events:{status:HealthStatus;failed:Measure;retryable:Measure};jobs:{status:HealthStatus;queued:Measure;running:Measure;failed:Measure};dailyStats:{status:HealthStatus;stale:number;total:number};alerts:{status:HealthStatus;open:Measure;dueToday:Measure;overdue:Measure;planned:Measure;dueTotal:Measure}};
 export const canReadSystemHealth=(me:Me)=>(me.user.role==='owner'||me.user.role==='admin')&&permissionScope(me,'system.health')==='all';
 const status=(v:unknown):HealthStatus=>v==='ok'||v==='stale'||v==='failed'?v:'unknown';
 const str=(v:unknown)=>typeof v==='string'?v:null;
@@ -123,7 +123,7 @@ export async function loadSystemHealth(me:Me,signal:AbortSignal):Promise<SystemH
   const metrics=Array.isArray(d.metrics)?d.metrics.map(object):[];
   return {asOf:r.as_of,cron:{every5m:cron(c.every5m),daily:cron(c.daily)},events:{status:status(e.status),failed:value(e.failed_count,false,true),retryable:value(e.retryable_failed_count,false,true)},
     jobs:{status:status(j.status),queued:value(j.queued_count,false,true),running:value(j.running_count,false,true),failed:value(j.failed_count,false,true)},
-    dailyStats:{status:status(d.status),stale:metrics.filter(m=>m?.status!=='ok').length,total:metrics.length},alerts:{status:status(a.status),open:value(a.open_count,false,true)}};
+    dailyStats:{status:status(d.status),stale:metrics.filter(m=>m?.status!=='ok').length,total:metrics.length},alerts:{status:status(a.status),open:value(a.open_count,false,true),dueToday:value(a.due_today,false,true),overdue:value(a.overdue,false,true),planned:value(a.planned,false,true),dueTotal:value(a.due_total,false,true)}};
 }
 
 // ===== part 74: owner charts =====

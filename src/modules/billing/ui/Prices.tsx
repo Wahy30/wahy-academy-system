@@ -44,13 +44,16 @@ function PackageGroup({ me, minutes, packages, rows, busy, onToggle, onConfirm, 
         <td>{list.length ? list.map((r) => <div key={r.id}><Money amount={r.amount} currency={r.currency} /></div>) : <span className="hint">مفيش سعر</span>}</td>
         <td>{list.map((r) => <div key={r.id}>{formatDate(r.effective_from)}</div>)}</td>
         <td>{list.map((r) => <div key={r.id} className="screen-actions"><StatusBadge>{STATE_LABEL[r.state]}</StatusBadge>{r.confirmed ? <StatusBadge>متأكد</StatusBadge> : <StatusBadge>مش متأكد</StatusBadge>}</div>)}</td>
-        <td><div className="screen-actions">
-          {list.map((r) => <span key={r.id} className="screen-actions">
-            {!r.confirmed && canConfirmPrices(me) && <button type="button" disabled={busy} onClick={() => onConfirm(r)}>تأكيد السعر</button>}
-            {!r.confirmed && !r.in_use && <button type="button" className="billing-danger" disabled={busy} onClick={() => onWithdraw(r)}>سحب</button>}
-          </span>)}
-          {canTogglePackages(me) && p.updated_at && <button type="button" className="billing-secondary" disabled={busy} onClick={() => onToggle(p, !p.active)}>{p.active ? 'إيقاف البيع' : 'تفعيل البيع'}</button>}
-        </div></td>
+        {/* مواصفة 4 Dec 2026: الأزرار بقت في «⋯» بدل ما تزحم الصف. */}
+        <td><details className="row-menu"><summary aria-label={`إجراءات ${packageName(p)}`}>⋯</summary>
+          <div className="row-menu-panel">
+            {list.map((r) => <span key={r.id} className="screen-actions">
+              {!r.confirmed && canConfirmPrices(me) && <button type="button" disabled={busy} onClick={() => onConfirm(r)}>تأكيد السعر</button>}
+              {!r.confirmed && !r.in_use && <button type="button" className="billing-danger" disabled={busy} onClick={() => onWithdraw(r)}>سحب</button>}
+            </span>)}
+            {canTogglePackages(me) && p.updated_at && <button type="button" className="billing-secondary" disabled={busy} onClick={() => onToggle(p, !p.active)}>{p.active ? 'إيقاف البيع' : 'تفعيل البيع'}</button>}
+          </div>
+        </details></td>
       </tr>; })}</tbody>
     </table></div>
   </article>;

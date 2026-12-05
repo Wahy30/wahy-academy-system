@@ -69,7 +69,20 @@ for(const [name,col,old,next] of [['billing_allocation_invoice_immutable','invoi
   });
 }
 const calendar=()=>rel({start_utc:'2026-01-01T00:00:00.000Z',end_utc:'2027-01-01T00:00:00.000Z',offset_minutes:120});
-for(const name of ['billing_draft_confirm_journal_date','billing_credit_history_journal_date','billing_payment_reversal_journal_date','billing_credit_application_date','billing_credit_refunds_journal','billing_expense_void_date','billing_payroll_void_date']){
+// 0161: حارس تأكيد المسودة بقى شرط واحد — القيد مُرحّل في فترة **مفتوحة**. مقارنة تاريخ القيد بيوم الإنشاء اتشالت
+// (مالهاش مقابل في أودو 19)، فالحالات اللي بتتحرس هي وجود القيد وترحيله ونوع المصدر والفترة المقفولة.
+it('R3-17d billing_draft_confirm_journal_date 0161 requires a posted entry in an open period',async()=>{
+  const name='billing_draft_confirm_journal_date';
+  const f:Fixture={candidate:rel({id:'r',invoice_id:'i',status:'confirmed'}),
+    journal_entries:rel({id:'j',source_id:'i',source_type:'invoice',posting_kind:'issue',status:'posted',currency:'USD',reversal_of:null,posting_date:'2026-03-16'}),
+    invoices:rel({id:'i'}),ledger_effective_period_locks:empty('period')};
+  const closed=append(f,'ledger_effective_period_locks',{period:'2026-03'});
+  await cases(name,[['posted in an open period',f,false],['closed period',closed,true],['no journal',drop(f,'journal_entries'),true],
+    ['draft entry',edit(f,'journal_entries',{status:'draft'}),true],['wrong source',edit(f,'journal_entries',{source_type:'payment'}),true],
+    ['wrong kind',edit(f,'journal_entries',{posting_kind:'other'}),true],['other invoice',edit(f,'journal_entries',{source_id:'other'}),true],
+    ['outside transition',edit(f,'candidate',{status:'draft'}),false]]);
+});
+for(const name of ['billing_credit_history_journal_date','billing_payment_reversal_journal_date','billing_credit_application_date','billing_credit_refunds_journal','billing_expense_void_date','billing_payroll_void_date']){
   it('R3-17d '+name+' 0049/0051 exact Cairo date and scope',async()=>{
     const created='2026-03-15T22:30:00.000Z',day='2026-03-16',f:Fixture={candidate:rel({id:'r',invoice_id:'i',journal_id:'j',status:name.includes('void')?'voided':'confirmed',credit_lot_id:'lot',currency:'USD',created_at:created,posting_date:day}),
       journal_entries:rel({id:'j',source_id:name==='billing_credit_refunds_journal'?'r':'i',source_type:name==='billing_credit_refunds_journal'?'refund':'invoice',posting_kind:name==='billing_credit_refunds_journal'?'refund':'issue',status:'posted',currency:'USD',reversal_of:null,posting_date:day}),
@@ -77,8 +90,7 @@ for(const name of ['billing_draft_confirm_journal_date','billing_credit_history_
     const wrong=name.includes('void')?edit(f,'candidate',{posting_date:'2026-03-15'}):edit(f,'journal_entries',{posting_date:'2026-03-15'});
     const tests:Case[]=[['exact day',f,false],['UTC day is wrong',wrong,true],['no coverage',drop(f,'ledger_cairo_utc_offsets_v1'),true]];
     if(!name.includes('void'))tests.push(['no journal',drop(f,'journal_entries'),true]);
-    if(name==='billing_draft_confirm_journal_date'||name==='billing_credit_history_journal_date'||name.includes('void'))tests.push(['outside transition',edit(wrong,'candidate',{status:'draft'}),false]);
-    if(name==='billing_draft_confirm_journal_date')for(const x of [{source_type:'payment'},{posting_kind:'other'},{status:'draft'},{source_id:'other'}] as Row[])tests.push(['wrong source '+JSON.stringify(x),edit(f,'journal_entries',x),true]);
+    if(name==='billing_credit_history_journal_date'||name.includes('void'))tests.push(['outside transition',edit(wrong,'candidate',{status:'draft'}),false]);
     if(name==='billing_credit_refunds_journal'){
       tests.push(['unlinked scope',edit(wrong,'candidate',{credit_lot_id:null}),false]);
       for(const x of [{currency:'EGP'},{reversal_of:'old'},{source_type:'payment'},{source_id:'other'},{posting_kind:'other'},{status:'draft'}] as Row[])tests.push(['wrong refund header '+JSON.stringify(x),edit(f,'journal_entries',x),true]);

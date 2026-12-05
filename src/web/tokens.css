@@ -8,3 +8,22 @@
   --wahy-surface-tint: #e5eeff;   /* Surface Tint — خلفيات المعلومات */
   --wahy-error-notice: #ffdad6;   /* Error Notice — خلفية رسايل الخطأ */
 }
+
+/* مقياس الخطوط (مواصفة 4 ديسمبر 2026): قيمة واحدة لكل نوع، وكل الشاشات بتاخدها من هنا. */
+:root {
+  --font-size-body: 13px;
+  --font-size-table: 12.5px;
+  --line-height-body: 1.5;
+  --font-size-h1: 20px;
+  --font-size-h2: 16px;
+  --font-size-h3: 14px;
+  --shell-bar-h: 46px;
+  --control-panel-h: 70px;
+}
+
+/* الليست الموحد: كثافة أودو 14 (صف 31-34px، خط 13px) في مكان واحد */
+:root {
+  --list-row-h: 33px;
+  --list-head-h: 34px;
+  --list-font: 13px;
+}

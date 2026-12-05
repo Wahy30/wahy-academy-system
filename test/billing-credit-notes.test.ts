@@ -5,6 +5,7 @@ import type { Principal } from '../src/contracts/api';
 import { authorize } from '../src/worker/rbac';
 import { TxImpl } from '../src/worker/tx';
 import { def } from '../src/modules/billing/module';
+import { module as chatterModule } from '../src/modules/chatter/module';
 import { record,type Ctx } from '../src/modules/billing/service';
 import { createInvoiceDraft,DISCOUNT_CAP_KEY,OWNER_DISCOUNT_CAP_KEY } from '../src/modules/billing/invoice-drafts';
 import { confirmInvoiceDraft,voidConfirmedInvoice,returnInvoiceToDraft,readConfirmedInvoicePayments } from '../src/modules/billing/invoice-lifecycle';
@@ -564,7 +565,7 @@ describe('Accountant Q6: payment with the ledger source OFF',()=>{
   it('is recorded with a warning, raises one daily alert, and a backfilled payment clears the count',async()=>{
     const f=await confirmed('USD',false),p=await pay(f.f,f.i,856);
     expect(p).toMatchObject({payment_id:expect.any(String),ledger_warning:'الدفعة اتسجلت لكن من غير قيد في الدفتر (مصدر الدفعات مقفول). رحّلها قبل قفل الشهر.'});
-    const rt=buildRuntime([billingModule]),run=()=>runDaily({...env,APP_ENV:'staging'} as never,rt,new Date('2031-05-01T10:00:00.000Z')),alerts=async()=>(await env.DB.prepare("SELECT COUNT(*) AS n FROM tasks WHERE dedupe_key='payment_without_journal:2031-05-01'").first<{n:number}>())!.n;
+    const rt=buildRuntime([billingModule,chatterModule]),run=()=>runDaily({...env,APP_ENV:'staging'} as never,rt,new Date('2031-05-01T10:00:00.000Z')),alerts=async()=>(await env.DB.prepare("SELECT COUNT(*) AS n FROM tasks WHERE dedupe_key='payment_without_journal:2031-05-01'").first<{n:number}>())!.n;
     expect((await run()).failed).toEqual([]);expect(await alerts()).toBe(1);
     await run();expect(await alerts()).toBe(1);
     await enable('payment');await backfillLedgerSource(ctx(),{source_type:'payment',source_id:p.payment_id});

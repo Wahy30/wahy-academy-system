@@ -15,7 +15,7 @@ describe('نص منع العملية على staging', () => {
     expect(t).toContain('الإنتاج');
   });
   it('الرموز المعروفة القديمة لسه زي ما هي', () => {
-    expect(blockText('opt_out')).toBe('طلب ماحدش يتواصل معاه');
+    expect(blockText('opt_out')).toBe('الأسرة طلبت عدم التواصل');
     expect(blockText('provider_error')).toBe('رفض من respond.io');
   });
 });

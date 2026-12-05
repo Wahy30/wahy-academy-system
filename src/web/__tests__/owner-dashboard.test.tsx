@@ -21,7 +21,7 @@ const response = (data: unknown, status = 200) => new Response(JSON.stringify(da
 const funnel = (from: string, to: string) => ({ ...meta, basis: 'event_date', from, to, to_exclusive: true, summary_status: 'available', entered: { new_conversation: 30, qualified: 21, trial_booked: 12, trial_attended: 9, paid: 4 }, converted: 4, samples: { entered: { new_conversation: s(30), qualified: s(21), trial_booked: s(12), trial_attended: s(9), paid: s(4) }, converted: s(4) } });
 const ratios = { converted_per_attended: { numerator: 4, denominator: 9, percent: 44.44, small_sample: true }, converted_per_new_conversation_stage: { numerator: 4, denominator: 30, percent: 13.33, small_sample: false } };
 const hoursFor = (month: string) => ({ ...meta, month, opening_hours: 120, closing_hours: 128, added_hours: 14, stopped_hours: 6, hours_churn_percent: 5, student_churn_percent: 4, students_active_start: 40, students_stopped: 2, samples: { hours_churn: s(40), student_churn: s(40), opening_students: s(40), stopped_students: s(2) } });
-const health={...meta,as_of:'2026-11-29T10:00:00.000Z',today:'2026-11-29',cron:{every5m:{status:'ok',at:'2026-11-29T09:58:00.000Z',last_success_at:'2026-11-29T09:58:00.000Z',duration_ms:20,last_success_age_ms:120000,threshold_ms:7200000,stale:false},daily:{status:'stale',at:'2026-11-27T01:00:00.000Z',last_success_at:'2026-11-27T01:00:00.000Z',duration_ms:900,last_success_age_ms:205200000,threshold_ms:93600000,stale:true}},events:{status:'failed',failed_count:2,retryable_failed_count:1,max_attempts:5},jobs:{status:'ok',queued_count:0,running_count:0,failed_count:0,backlog_count:0,backlog_status:'ok',failed_status:'ok'},daily_stats:{status:'ok',window:'current_month_to_date',window_days:29,metrics:[{metric_key:'a',last_stat_date:'2026-11-29',source_current:true,status:'ok'}]},system_alerts:{status:'unknown',open_count:3}};
+const health={...meta,as_of:'2026-11-29T10:00:00.000Z',today:'2026-11-29',cron:{every5m:{status:'ok',at:'2026-11-29T09:58:00.000Z',last_success_at:'2026-11-29T09:58:00.000Z',duration_ms:20,last_success_age_ms:120000,threshold_ms:7200000,stale:false},daily:{status:'stale',at:'2026-11-27T01:00:00.000Z',last_success_at:'2026-11-27T01:00:00.000Z',duration_ms:900,last_success_age_ms:205200000,threshold_ms:93600000,stale:true}},events:{status:'failed',failed_count:2,retryable_failed_count:1,max_attempts:5},jobs:{status:'ok',queued_count:0,running_count:0,failed_count:0,backlog_count:0,backlog_status:'ok',failed_status:'ok'},daily_stats:{status:'ok',window:'current_month_to_date',window_days:29,metrics:[{metric_key:'a',last_stat_date:'2026-11-29',source_current:true,status:'ok'}]},system_alerts:{status:'stale',open_count:3,due_today:2,overdue:1,planned:0,undated:0,due_total:3}};
 const ULID = (n: number) => '01ARZ3NDEKTSV4RRFFQ69G5F' + 'ABCDEFGHJK'[n]! + 'A';
 const task = (n: number) => ({ id: ULID(n), scope: 'system', family_id: null, teacher_id: null, subscription_id: null, type_key: 'system_alert', due_at: '2026-11-2' + n + 'T12:00:00.000Z', assignee_id: 'fictional-owner', status: 'open', version: 1 });
 const subs = (status: 'active' | 'paused', n: number) => Array.from({ length: n }, (_, i) => ({ ...sub, id: `fictional-sub-${status}-${i}`, status, paused_at: status === 'paused' ? sub.start_date : null, pause_return_date: status === 'paused' ? '2026-12-20' : null, pause_reservation_state: status === 'paused' ? 'held' : null }));
@@ -58,11 +58,16 @@ describe('every dashboard number = the number on its detail screen', () => {
     await render(<Reports me={owner} initialTab="hours" />);
     expect(metric('معدل فقد الساعات')).toContain(d!);
   });
+  // QA 4 Dec 2026: العينة الصغيرة (٤ من ٩) بتتعرض «عينة صغيرة جداً» في التقارير، فلازم الكارت يقول نفس الكلام
+  // بدل ما يعرض نسبة 44.44% مش معروضة في شاشة التفاصيل — الرقم في الرئيسية = الرقم في التفاصيل.
   it('paid ÷ attended = Reports › تقرير المالك الشهري (same default month)', async () => {
-    await render(<OwnerDashboard me={owner} onNavigate={() => {}} />); const d = kpi('conversion');
-    expect(d).toBe('44.44');
+    await render(<OwnerDashboard me={owner} onNavigate={() => {}} />);
+    expect(host.querySelector('[data-kpi="conversion"]')?.textContent).toContain('عينة صغيرة جداً');
+    expect(kpi('conversion')).toBe('small');
     await render(<Reports me={owner} initialTab="monthly" />);
-    expect(metric('اتحوّلوا ÷ حضروا التجربة')).toContain(d!);
+    const card = [...host.querySelectorAll('.reports-metric')].find(a => a.querySelector('h4')?.textContent === 'اتحوّلوا ÷ حضروا التجربة');
+    expect(card?.textContent).toContain('عينة صغيرة جداً');
+    expect(host.textContent).not.toContain('44.44');
   });
   it('trials booked = Reports › التقرير الأسبوعي', async () => {
     await render(<OwnerDashboard me={owner} onNavigate={() => {}} />); const d = kpi('trials-week');
@@ -70,7 +75,7 @@ describe('every dashboard number = the number on its detail screen', () => {
     await render(<Reports me={owner} initialTab="weekly" />);
     expect(metric('أسر دخلت مرحلة تجربة محجوزة')).toContain(d!);
   });
-  it('overdue count and balance = المتأخرات والتصحيحات (USD)', async () => {
+  it('overdue count and balance = المدينون المتأخرون (USD)', async () => {
     await render(<OwnerDashboard me={owner} onNavigate={() => {}} />);
     const d = kpi('overdue'), dashText = host.querySelector('[data-kpi="overdue"] .dash-money > span')?.textContent;
     expect(d).toBe('3');
@@ -133,7 +138,7 @@ describe('no fake numbers', () => {
   it('a failing source shows its own error, not zero', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/reports/hours') ? response({ error: { code: 'internal' } }, 500) : backend(url)));
     await render(<OwnerDashboard me={me('owner')} onNavigate={() => {}} />);
-    expect(host.querySelector('[data-kpi="hours-churn"]')?.textContent).toContain('تعذر التحميل');
+    expect(host.querySelector('[data-kpi="hours-churn"]')?.textContent).toContain('معرفتش أحمّل. حدّث الصفحة وجرّب تاني.');
     expect(kpi('active-subs')).toBe('7');
   });
   it('م214: the conversion KPI is named by what it divides, says it can pass 100%, and the revenue entry is no longer listed as a gap', async () => {
@@ -145,7 +150,7 @@ describe('no fake numbers', () => {
   it('م214: over 100% the conversion KPI says why', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => { const r = await backend(url); if (!url.includes('/reports/monthly')) return r; const j = await r.json() as any; j.current.event_flow_ratios.converted_per_attended.percent = 120; return response(j); }));
     await render(<OwnerDashboard me={me('owner')} onNavigate={() => {}} />);
-    expect(host.querySelector('[data-kpi="conversion"]')?.textContent).toContain('أكتر من 100% — فيه تسجيل بعد التجربة');
+    expect(host.querySelector('[data-kpi="conversion"]')?.textContent).toContain('أكتر من 100%، فيه تسجيل بعد التجربة');
   });
   it('م214: active subscriptions at the page limit show «N+», open tasks show the server total or the row count, never blank', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {

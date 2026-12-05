@@ -25,17 +25,17 @@ const reasons: Record<string, string> = {
   unsealed: 'نقص أو عدم اكتمال بيانات الإنفاق', stale: 'نقص أو عدم اكتمال بيانات الإنفاق',
   unsealed_spend: 'نقص أو عدم اكتمال بيانات الإنفاق', stale_spend: 'نقص أو عدم اكتمال بيانات الإنفاق',
   spend_unsealed: 'نقص أو عدم اكتمال بيانات الإنفاق', spend_stale: 'نقص أو عدم اكتمال بيانات الإنفاق',
-  sales_cost_missing: 'تكلفة المبيعات غير محددة', immature_cohort: 'الدفعة لم تكتمل فترة نضجها',
-  privacy_suppressed: 'عينة صغيرة', zero_denominator: 'لا يوجد مقام', missing_input: 'البيانات المطلوبة غير مكتملة',
-  incomplete_period: 'الفترة غير مكتملة أو بيانات الإنفاق ناقصة',
-  missing_source: 'مصدر البيانات غير متاح', owner_decision_required: 'التعريف لم يعتمد بعد',
-  reconciliation_failed: 'لم تكتمل مطابقة البيانات', currency_mismatch: 'العملات غير متطابقة',
+  sales_cost_missing: 'تكلفة المبيعات مش محددة', immature_cohort: 'فترة نضج الدفعة ماكتملتش',
+  privacy_suppressed: 'عينة صغيرة', zero_denominator: 'مفيش مقام', missing_input: 'البيانات المطلوبة مش مكتملة',
+  incomplete_period: 'الفترة مش مكتملة أو بيانات الإنفاق ناقصة',
+  missing_source: 'مصدر البيانات مش متاح', owner_decision_required: 'التعريف لسه ماتعتمدش',
+  reconciliation_failed: 'مطابقة البيانات ماكتملتش', currency_mismatch: 'العملات مش متطابقة',
 };
-export const reasonLabel = (code: string | null) => code && Object.prototype.hasOwnProperty.call(reasons, code) ? reasons[code]! : 'البيانات المطلوبة غير متاحة';
+export const reasonLabel = (code: string | null) => code && Object.prototype.hasOwnProperty.call(reasons, code) ? reasons[code]! : 'البيانات المطلوبة مش متاحة';
 const bases: Record<string, string> = {
   ad_only: 'الإنفاق الإعلاني فقط', full_allocated_acquisition_cost: 'تكلفة الاكتساب المخصصة بالكامل',
-  net_posted_customer_cash: 'صافي النقد المرحّل', net_posted_tuition_revenue: 'صافي إيراد التعليم المرحّل',
-  matched_cohort: 'فوج اكتساب متطابق', period_flow: 'تدفق الفترة وليس فوجًا متطابقًا',
+  net_posted_customer_cash: 'صافي النقدية المرحّلة', net_posted_tuition_revenue: 'صافي إيراد التعليم المرحّل',
+  matched_cohort: 'فوج اكتساب متطابق', period_flow: 'تدفق الفترة، مش فوج متطابق',
 };
 export const basisLabel = (basis: string) => Object.prototype.hasOwnProperty.call(bases, basis) ? bases[basis]! : null;
 // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it

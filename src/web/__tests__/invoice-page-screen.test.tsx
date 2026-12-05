@@ -51,7 +51,7 @@ it('الفعل المصرّح به غير المؤهل يظهر معطّل بس�
 });
 
 it('مسودة: شارة «مسودة»، مفيش سداد ولا أزرار فلوس، وأزرار المسودة ظاهرة', { timeout: 20000 }, async () => {
-  await open({ draft: { id: 'D1', family_id: FAM, reference: null, period_start: '2026-11-01', period_end: '2026-12-01', due_date: '2026-11-05', currency: 'USD', subtotal: 1000, discount_total: 0, total: 1000, status: 'draft', family_name: 'أسرة محمد', lines: [], returned: false },
+  await open({ draft: { id: '01M8ZKTKX8X225JVQSEYE2SSG0', family_id: FAM, reference: null, period_start: '2026-11-01', period_end: '2026-12-01', due_date: '2026-11-05', currency: 'USD', subtotal: 1000, discount_total: 0, total: 1000, status: 'draft', family_name: 'أسرة محمد', lines: [], returned: false },
     actions: { edit_draft: { visible: true, allowed: true }, confirm_draft: { visible: true, allowed: true }, cancel_draft: { visible: true, allowed: true }, note: { visible: false } },
     balances: null, payments: null, credit_notes: null, chatter: [], notes: [] });
   expect(host.textContent).toContain('مسودة');
@@ -59,6 +59,77 @@ it('مسودة: شارة «مسودة»، مفيش سداد ولا أزرار ف
   expect(button('إصدار الفاتورة')?.disabled).toBe(false);
   expect(button('تسجيل دفعة')).toBeUndefined();
   expect(host.textContent).toContain('دي مسودة ولسه ما اتصدرتش.');
+});
+
+// R1 (QA 5 ديسمبر): الإصدار من زرار «إصدار الفاتورة» جوه صفحة المسودة لازم ينقل لصفحة الفاتورة الجديدة.
+it('إصدار المسودة من صفحة المسودة ينقل لمعرّف الفاتورة الجديدة مش مسار المسودة', { timeout: 20000 }, async () => {
+  const NEW_ID = '01M91SVDN3KPDRCYMNC28K7BH0';
+  const issuedIds: string[] = [];
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const u = String(url);
+    if (u.includes('/confirm') && init?.method === 'POST') return new Response(JSON.stringify({ invoice_id: NEW_ID }), { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ draft: { id: '01M8ZKTKX8X225JVQSEYE2SSG0', family_id: FAM, reference: null, period_start: '2026-11-01', period_end: '2026-12-01', due_date: '2026-11-05', currency: 'USD', subtotal: 1000, discount_total: 0, total: 1000, status: 'draft', family_name: 'أسرة محمد', lines: [], returned: false }, actions: { confirm_draft: { visible: true, allowed: true }, cancel_draft: { visible: true, allowed: true }, note: { visible: false } }, balances: null, payments: null, credit_notes: null, chatter: [], notes: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const { InvoicePageScreen } = await import('../../modules/billing/ui/invoice/InvoicePageScreen');
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root.render(<InvoicePageScreen me={{ user: { id: 'u_owner', name: 'المالك', username: 'o', role: 'owner', totp_enabled: true, mfa_required: true }, permissions: ['billing.read', 'billing.voidInvoice', 'billing.recordPayment', 'billing.notes', 'billing.readLedger'] } as never} id="01M8ZKTKX8X225JVQSEYE2SSG0" onClose={() => {}} onIssued={(id) => issuedIds.push(id)} />));
+  await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+  const confirmBtn = button('إصدار الفاتورة');
+  expect(confirmBtn, host.textContent?.slice(0, 200)).toBeDefined();
+  await act(async () => { confirmBtn!.click(); for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+  expect(issuedIds).toEqual([NEW_ID]);
+});
+
+// QA 5 ديسمبر: تعارض إصدار المسودة من صفحتها لازم يقول السبب الحقيقي، مش «السجل ده موجود قبل كده» ولا تعارض مبهم.
+it('إصدار مسودة فترة متداخلة يقول إن فيه فاتورة للأسرة في نفس الفترة', { timeout: 20000 }, async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).includes('/confirm') && init?.method === 'POST') return new Response(JSON.stringify({ error: { code: 'conflict', message: 'invoice period already issued' } }), { status: 409, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ draft: { id: '01M8ZKTKX8X225JVQSEYE2SSG0', family_id: FAM, reference: 'INV/2026/00138', period_start: '2026-11-01', period_end: '2026-12-01', due_date: '2026-11-05', currency: 'USD', subtotal: 1000, discount_total: 0, total: 1000, status: 'draft', family_name: 'أسرة محمد', lines: [], returned: false }, actions: { confirm_draft: { visible: true, allowed: true }, cancel_draft: { visible: true, allowed: true }, note: { visible: false } }, balances: null, payments: null, credit_notes: null, chatter: [], notes: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const { InvoicePageScreen } = await import('../../modules/billing/ui/invoice/InvoicePageScreen');
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root.render(<InvoicePageScreen me={{ user: { id: 'u_owner', name: 'المالك', username: 'o', role: 'owner', totp_enabled: true, mfa_required: true }, permissions: ['billing.read', 'billing.voidInvoice', 'billing.recordPayment', 'billing.notes', 'billing.readLedger'] } as never} id="01M8ZKTKX8X225JVQSEYE2SSG0" onClose={() => {}} onIssued={() => {}} />));
+  await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+  await act(async () => { button('إصدار الفاتورة')!.click(); for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+  expect(host.textContent).toContain('فيه فاتورة للأسرة في فترة متداخلة');
+  expect(host.textContent).not.toContain('السجل ده موجود قبل كده');
+});
+
+it('إصدار مسودة اتستبدلت بتصحيح يقول إن المسودة مش قابلة للإصدار', { timeout: 20000 }, async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).includes('/confirm') && init?.method === 'POST') return new Response(JSON.stringify({ error: { code: 'conflict', message: 'invoice issuance unavailable' } }), { status: 409, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify({ draft: { id: '01M8ZFFZMHF3Z712Y4NQZQ07JR', family_id: FAM, reference: 'INV/2026/00166', period_start: '2026-11-01', period_end: '2026-12-01', due_date: '2026-11-05', currency: 'USD', subtotal: 1000, discount_total: 0, total: 1000, status: 'draft', family_name: 'أسرة محمد', lines: [], returned: false }, actions: { confirm_draft: { visible: true, allowed: true }, cancel_draft: { visible: true, allowed: true }, note: { visible: false } }, balances: null, payments: null, credit_notes: null, chatter: [], notes: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const { InvoicePageScreen } = await import('../../modules/billing/ui/invoice/InvoicePageScreen');
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root.render(<InvoicePageScreen me={{ user: { id: 'u_owner', name: 'المالك', username: 'o', role: 'owner', totp_enabled: true, mfa_required: true }, permissions: ['billing.read', 'billing.voidInvoice', 'billing.recordPayment', 'billing.notes', 'billing.readLedger'] } as never} id="01M8ZFFZMHF3Z712Y4NQZQ07JR" onClose={() => {}} onIssued={() => {}} />));
+  await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+  await act(async () => { button('إصدار الفاتورة')!.click(); for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+  expect(host.textContent).toContain('المسودة مش قابلة للإصدار');
+  expect(host.textContent).not.toContain('النظام مش بيحدد سبب التعارض بدقة');
+});
+
+// QA 5 ديسمبر (طلب أحمد): سبب منع الإصدار مكتوب على الصفحة من أول ما تفتح، والزرار معطّل.
+it('مسودة فترة عليها فاتورة تانية: السبب مكتوب والزرار معطّل من غير أي إرسال', { timeout: 20000 }, async () => {
+  const BLOCK = 'الفترة دي عليها فاتورة تانية للأسرة رقم INV/2026/00144. مينفعش تتصدر مسودة تانية لنفس الفترة؛ راجع الفواتير الصادرة.';
+  const calls: string[] = [];
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    calls.push(String(init?.method ?? 'GET') + ' ' + String(url));
+    return new Response(JSON.stringify({ draft: { id: '01M8YDET4ZYXRGXFGPX0QQDXT0', family_id: FAM, reference: 'INV/2026/00138', period_start: '2026-11-01', period_end: '2026-12-01', due_date: '2026-11-05', currency: 'USD', subtotal: 1000, discount_total: 0, total: 1000, status: 'draft', family_name: 'أسرة محمد', lines: [], returned: false }, actions: { confirm_draft: { visible: true, allowed: false, reason: BLOCK }, cancel_draft: { visible: true, allowed: true }, note: { visible: false } }, balances: null, payments: null, credit_notes: null, chatter: [], notes: [] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  }));
+  const { InvoicePageScreen } = await import('../../modules/billing/ui/invoice/InvoicePageScreen');
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+  await act(async () => root.render(<InvoicePageScreen me={{ user: { id: 'u_owner', name: 'المالك', username: 'o', role: 'owner', totp_enabled: true, mfa_required: true }, permissions: ['billing.read', 'billing.voidInvoice', 'billing.recordPayment', 'billing.notes', 'billing.readLedger'] } as never} id="01M8YDET4ZYXRGXFGPX0QQDXT0" onClose={() => {}} onIssued={() => {}} />));
+  await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+  expect(host.textContent).toContain('فاتورة تانية للأسرة رقم INV/2026/00144');
+  const btn = button('إصدار الفاتورة')!;
+  expect(btn.disabled).toBe(true);
+  await act(async () => { btn.click(); for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+  expect(calls.filter(c => c.includes('/confirm'))).toHaveLength(0);
 });
 
 it('المعالجات جوه الصفحة: استخدام رصيد الأسرة وإضافة إشعار دائن والقيود', { timeout: 20000 }, async () => {
@@ -130,7 +201,7 @@ it('فاتورة صادرة بأرصدة: القسم ظاهر بالمبلغ و�
 });
 
 it('مسودة بأرصدة: نفس القسم ظاهر', { timeout: 20000 }, async () => {
-  await open({ draft: { id: 'D1', family_id: FAM, reference: null, period_start: '2026-11-01', period_end: '2026-12-01', due_date: '2026-11-05', currency: 'USD', subtotal: 1000, discount_total: 0, total: 1000, family_name: 'أسرة محمد', lines: [] },
+  await open({ draft: { id: '01M8ZKTKX8X225JVQSEYE2SSG0', family_id: FAM, reference: null, period_start: '2026-11-01', period_end: '2026-12-01', due_date: '2026-11-05', currency: 'USD', subtotal: 1000, discount_total: 0, total: 1000, family_name: 'أسرة محمد', lines: [] },
     actions: { edit_draft: { visible: true, allowed: true }, confirm_draft: { visible: true, allowed: true }, cancel_draft: { visible: true, allowed: true }, apply_credit: { visible: true, allowed: true } },
     balances: { currency: 'USD', balance: 30000, reserved: 0, available: 30000, max_apply: 30000, lots: [lot()] }, payments: null, credit_notes: null, chatter: [], notes: [] });
   expect(host.querySelector('section.invoice-credit-lots')).toBeTruthy();
@@ -142,4 +213,22 @@ it('مفيش أرصدة: القسم مش موجود خالص', { timeout: 20000 
   expect(host.querySelector('section.invoice-credit-lots')).toBeNull();
   expect(host.textContent).not.toContain('أرصدة متاحة');
   expect(host.textContent).toContain('رصيد الأسرة');
+});
+
+// QA 5 Dec 2026: سطر شارة المراجعة كان مكتوب «ات راجعت في …» والصح «اتراجعت في …».
+it('سطر المراجعة يقرأ «اتراجعت في» ومش «ات راجعت»', { timeout: 20000 }, async () => {
+  await open(issued({ review: { reviewed_at: '2026-12-05T09:00:00.000Z', reviewer_name: 'منى', note: null } }));
+  const line = host.querySelector('p.hint[role="status"]')!;
+  expect(line.textContent).toContain('اتراجعت في');
+  expect(host.textContent).not.toContain('ات راجعت');
+});
+
+it('فاتورة مسددة: سبب «الفاتورة مسددة.» يظهر مرة واحدة مش مرتين', { timeout: 20000 }, async () => {
+  await open(issued({
+    invoice: { ...issued().invoice, status: 'paid' },
+    actions: { ...issued().actions, record_payment: { visible: true, allowed: false, reason: 'الفاتورة مسددة.' }, apply_credit: { visible: true, allowed: false, reason: 'الفاتورة مسددة.' } },
+    balances: { currency: 'USD', balance: 30000, reserved: 0, available: 30000, max_apply: 30000, lots: [lot()] },
+  }));
+  const hits = (host.textContent ?? '').match(/الفاتورة مسددة\./g) ?? [];
+  expect(hits.length).toBe(1);
 });

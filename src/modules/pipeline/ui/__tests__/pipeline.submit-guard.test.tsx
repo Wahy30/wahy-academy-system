@@ -71,7 +71,7 @@ it('submit_does_not_forward_move_to_mutation_while_uncertain_until_review',async
   // merely useMutation's independent protection against sending another POST.
   await act(async()=>{retainedSubmit!(body);});
   expect(probe.run).toHaveBeenCalledTimes(1);expect(writes).toBe(1);
-  await click('مراجعة اللوحة من النظام');
+  await click('مراجعة اللوحة من السيستم');
   expect(reads).toBe(2);expect(button('نقل بطاقة الأسرة')?.disabled).toBe(false);
   await click('نقل بطاقة الأسرة');await choose();await click('تأكيد النقل');
   expect(probe.run).toHaveBeenCalledTimes(2);expect(writes).toBe(2);

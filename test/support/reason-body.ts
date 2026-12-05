@@ -8,8 +8,13 @@ export function expectErrorBody(j: unknown, code: string, detail?: string, reaso
   expect(e.code).toBe(code);
   if (reason !== undefined) expect(e.reason).toBe(reason);
   if (e.reason !== undefined) {
-    expect(e.message).toBe(REASON_TEXT[e.reason as keyof typeof REASON_TEXT]);
-    if (detail !== undefined) expect(e.message).not.toBe(detail);
+    // الرسالة العربية المفصّلة اللي المسار بيبعتها (اسم الموظف/اسم المصدر) بقت هي اللي تظهر،
+    // والقاموس العام بقى احتياطي للرسائل الإنجليزية الداخلية بس (app.ts، QA 5 ديسمبر).
+    if (detail !== undefined && /[\u0600-\u06FF]/.test(detail)) expect(e.message).toBe(detail);
+    else {
+      expect(e.message).toBe(REASON_TEXT[e.reason as keyof typeof REASON_TEXT]);
+      if (detail !== undefined) expect(e.message).not.toBe(detail);
+    }
   } else if (detail !== undefined) {
     expect(e.message).toBe(detail);
   }

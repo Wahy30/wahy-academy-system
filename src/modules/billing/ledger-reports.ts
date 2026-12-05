@@ -83,7 +83,7 @@ interface SelectionStats{line_count:number;debit:number|null;credit:number|null;
  * Cursor is live, not a durable snapshot across requests.
  */
 export async function readLedgerReport(ctx:Ctx,input:unknown){
-  await ledgerAuth(ctx);const v=fields(input,['kind','period_start','period_end','currency','limit','after']),kind=v.kind as Kind,cur=currency(v.currency),end=date(v.period_end),start=v.period_start===null?null:date(v.period_start),limit=v.limit,after=v.after;
+  await ledgerAuth(ctx,false,false,true);const v=fields(input,['kind','period_start','period_end','currency','limit','after']),kind=v.kind as Kind,cur=currency(v.currency),end=date(v.period_end),start=v.period_start===null?null:date(v.period_start),limit=v.limit,after=v.after;
   if(!KINDS.includes(kind)||(kind==='balances')!==(start===null)||start!==null&&start>end)return invalid('invalid ledger report period or kind');
   if(typeof limit!=='number'||!Number.isSafeInteger(limit)||limit<1||limit>100||after!==null&&(typeof after!=='string'||after.length>512))return invalid('invalid ledger report page');
   const sel=SELECTION(kind),binds=[cur,start,end];
@@ -120,6 +120,19 @@ export async function readLedgerReport(ctx:Ctx,input:unknown){
   });
   return {kind,currency:cur,period_start:start,period_end:end,as_of:kind==='balances'?end:null,total,balanced:true,line_count:stats.line_count,row_count:mapped.length,rows,next_cursor:eligible.length>limit?rows[rows.length-1]!.key:null};
 }
+/** تصدير حركات الدفتر: كل الحركات المطابقة للفلاتر، من غير سقف العرض. سقف أمان أعلى بكتير برسالة واضحة. */
+export const EXPORT_MAX_LINES=20000;
+export async function readLedgerExportLines(ctx:Ctx,input:unknown){
+  await ledgerAuth(ctx);const v=fields(input,['kind','period_start','period_end','currency']),kind=v.kind as Kind,cur=currency(v.currency),end=date(v.period_end),start=v.period_start===null?null:date(v.period_start);
+  if(!KINDS.includes(kind)||(kind==='balances')!==(start===null)||start!==null&&start>end)return invalid('invalid ledger report period or kind');
+  const rows=(await ctx.db.prepare(`${SELECT} AND j.currency=?1 AND (?2 IS NULL OR j.posting_date>=?2) AND j.posting_date<=?3 AND ${KIND_FILTER[kind]} ORDER BY j.posting_date,j.id,l.id LIMIT ${EXPORT_MAX_LINES+1}`)
+    .bind(cur,start,end).all<LedgerLine&{account_number:string|null;account_label:string|null}>()).results;
+  if(rows.length>EXPORT_MAX_LINES)return conflict(TOO_MANY_ROWS);
+  let debit=0,credit=0;
+  for(const r of rows){debit=add(debit,r.debit);credit=add(credit,r.credit);}
+  return {kind,currency:cur,period_start:start,period_end:end,rows,debit,credit};
+}
+
 interface JournalHeader{id:string;source_type:string;source_id:string;posting_kind:string;posting_date:string;currency:Currency;reversal_of:string|null;status:string}
 const HEADER="SELECT id,source_type,source_id,posting_kind,posting_date,currency,reversal_of,status FROM journal_entries WHERE id=?1 AND status='posted'";
 // Allowlisted projections only. No note/payee/description/receipt/contact fields or idempotency keys.

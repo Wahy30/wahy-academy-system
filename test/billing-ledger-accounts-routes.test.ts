@@ -8,6 +8,14 @@ beforeAll(async () => { await resetFamilies(); });
 let n = 9000;
 const make = (code: string, label = 'حساب تجريبي', account_type = 'asset', number = String(++n)) => ({ code, label, account_type, active: true, number });
 describe('ledger account catalog routes', () => {
+  // قرار 5 ديسمبر 2026 (تصويت 4-0): المحاسب يقرأ دليل الحسابات، والكتابة والإعدادات للمالك بس.
+  it('المحاسب يقرأ الدليل (200) وأي كتابة ترد 403، والإدارة لسه مقفولة', async () => {
+    // المحاسب بيتخزن في role_key (العمود القديم role بيفضل coordinator) — زي ما بيحصل في الإنتاج.
+    await env.DB.prepare("INSERT OR REPLACE INTO users(id,name,username,password_hash,role,role_key,active,created_at,updated_at) VALUES('u_accountant','Fake accountant','u_accountant','x','coordinator','accountant',1,'2026-01-01T00:00:00.000Z','2026-01-01T00:00:00.000Z')").run();
+    expect((await req('GET', '/billing/ledger/accounts', 'accountant')).status).toBe(200);
+    expect((await req('POST', '/billing/ledger/accounts', 'accountant', make('wallet_acc'))).status).toBe(403);
+    expect((await req('GET', '/billing/ledger/accounts', 'admin')).status).toBe(403);
+  });
   it.each(['admin', 'sales', 'teacher'] as const)('%s cannot read or write the catalog', async (role) => {
     expect((await req('GET', '/billing/ledger/accounts', role)).status).toBe(403);
     expect((await req('POST', '/billing/ledger/accounts', role, make('wallet_x'))).status).toBe(403);

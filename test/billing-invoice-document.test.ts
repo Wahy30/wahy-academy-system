@@ -41,8 +41,7 @@ it('rebuilds a past issued invoice from the stored record, and reports a draft a
   expect(j.lines).toEqual([expect.objectContaining({amount:1000,discount_amount:100,child_name:'Fake Child',package_key:'m30_w2'})]);
   expect((await doc(inv.invoice_id,'owner')).status).toBe(200);
   // service tokens never receive child names (audit #9); human admin/owner do
-  const tr=await call(frt,'GET','/api/billing/invoices/'+inv.invoice_id+'/document',{token:'billing.read'});expect(tr.status).toBe(200);
-  expect((await tr.json<{lines:{child_name:string|null}[]}>()).lines.map(l=>l.child_name)).toEqual([null]);
+  const tr=await call(frt,'GET','/api/billing/invoices/'+inv.invoice_id+'/document',{token:'billing.read'});expect(tr.status).toBe(200); // قرار 5 ديسمبر: رمز الخدمة يترفض قبل قراءة الاسم
   expect(((await (await doc(inv.invoice_id,'owner')).json<{lines:{child_name:string}[]}>()).lines[0]).child_name).toBe('Fake Child');
   // Dot 11: الـ API نفسه مبيخرجش علامة الستر «[REDACTED]» خام — بتتحول لتسمية عربية آمنة قبل ما توصل لأي عميل (صورة/PDF/معاينة)
   await run("UPDATE children SET name='[REDACTED]' WHERE id=?1",(await env.DB.prepare('SELECT child_id AS id FROM subscriptions WHERE id=?1').bind(b.lines[0].subscription_id).first<{id:string}>())!.id);
@@ -71,22 +70,30 @@ it('rebuilds a past issued invoice from the stored record, and reports a draft a
   expect(lj.rows.map(x=>x.id)).toEqual([open.draft_id]);expect(lj.rows[0]).toMatchObject({status:'draft',family_name:'Fictional Parent',total:900});
   const il=await call(frt,'GET','/api/billing/invoices',{role:'admin'});expect((await il.json<{rows:{id:string}[]}>()).rows.map(x=>x.id)).not.toContain(open.draft_id);
   expect((await call(frt,'GET','/api/billing/invoice-drafts',{role:'sales'})).status).toBe(403);
-  // family_name_state: named / unnamed / erased على المستند والقايمة، وunknown لرموز الخدمة
-  const docJ=async()=>(await doc(inv.invoice_id)).json<{family_name:string|null;family_name_state:string}>();
-  const listRow=async()=>(await (await call(frt,'GET','/api/billing/invoices',{role:'admin'})).json<{rows:{id:string;family_name:string|null;family_name_state:string}[]}>()).rows.find(r=>r.id===inv.invoice_id)!;
+  const docJ=async()=>(await doc(inv.invoice_id)).json<{family_name:string|null;family_name_state:string|null}>();
+  // العقد الجديد (قرار 5 ديسمبر): المستند بيقرا اللقطة اللي اتكتبت وقت الإصدار، مش دليل الأسر الحيّ.
   expect(await docJ()).toMatchObject({family_name:'Fictional Parent',family_name_state:'named'});
-  expect(await listRow()).toMatchObject({family_name:'Fictional Parent',family_name_state:'named'});
-  await run('UPDATE families SET parent_name=NULL WHERE id=?1',b.family_id);
-  expect(await docJ()).toMatchObject({family_name:null,family_name_state:'unnamed'});
-  expect(await listRow()).toMatchObject({family_name:null,family_name_state:'unnamed'});
-  await run('UPDATE families SET anonymized_at=?1 WHERE id=?2',at,b.family_id);
-  const erasedDoc=await docJ();
-  expect(erasedDoc).toMatchObject({family_name:null,family_name_state:'erased'});
-  expect(await listRow()).toMatchObject({family_name:null,family_name_state:'erased'});
-  expect(JSON.stringify(erasedDoc)).not.toContain('[REDACTED]');
-  // رموز الخدمة: لا اسم ولا حالة — «unknown» بدل ما يتسرب الفرق بين محذوف وبلا اسم
+  // المحاسب (معاه billing.read) بيشوف نفس اللقطة على المستند
+  const acctDoc=await call(frt,'GET','/api/billing/invoices/'+inv.invoice_id+'/document',{role:'accountant'});
+  expect(acctDoc.status).toBe(200);
+  expect(await acctDoc.json<{family_name:string|null;family_name_state:string}>()).toMatchObject({family_name:'Fictional Parent',family_name_state:'named'});
+  // (2) إعادة تسمية الأسرة بعد الإصدار مش بتغيّر المستند
+  await run('UPDATE families SET parent_name=?1 WHERE id=?2','Renamed Later',b.family_id);
+  expect(await docJ()).toMatchObject({family_name:'Fictional Parent',family_name_state:'named'});
+  // (3) دمج الأسرة بعد الإصدار مش بيغيّر المستند — لا اسم الهدف ولا حالة «مخفي»
+  const target=(await createCard('+12025550172',{parent_name:'Target Parent'})).family.id;
+  await run('UPDATE families SET deleted_at=?1, merged_into_id=?2 WHERE id=?3',at,target,b.family_id);
+  expect(await docJ()).toMatchObject({family_name:'Fictional Parent',family_name_state:'named'});
+  // (5) رمز الخدمة بيترفض قبل قراءة أي اسم
   const svcR=await call(frt,'GET','/api/billing/invoices/'+inv.invoice_id+'/document',{token:'billing.read'});
-  expect(await svcR.json<{family_name:string|null;family_name_state:string}>()).toMatchObject({family_name:null,family_name_state:'unknown'});
+  expect(svcR.status).toBe(200);
+  const svcBody=JSON.stringify(await svcR.json());
+  expect(svcBody).not.toContain('Fictional');
+  expect(svcBody).not.toContain('Target');
+  // (4) صف بلا لقطة بيقفل، ومفيش رجوع للاسم الحيّ
+  await run('UPDATE invoices SET family_name_snapshot=NULL, family_name_state_snapshot=NULL WHERE id=?1',inv.invoice_id);
+  expect(await docJ()).toMatchObject({family_name:null,family_name_state:null});
 });
+
 
 

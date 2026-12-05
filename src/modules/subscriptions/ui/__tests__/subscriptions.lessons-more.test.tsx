@@ -7,6 +7,7 @@ import { PagedLessons } from '../Lessons';
 import { defaultLessons } from '../validation';
 import { lesson, lessonLabels, me } from './fixtures';
 import type { Lesson } from '../types';
+import { visible } from '../../../../web/__tests__/bidi-text';
 
 const row = (i: number): Lesson => ({ ...lesson, id: 'fictional-lesson-' + i, starts_at: '2026-12-0' + (i + 1) + 'T10:00:00.000Z' });
 let host: HTMLDivElement, root: Root;
@@ -22,7 +23,7 @@ describe('lessons load more', () => {
     const next0 = { starts_at: row(1).starts_at, id: row(1).id };
     const spy = vi.spyOn(client, 'listLessons').mockResolvedValue({ rows: [row(1), row(2)], limitReached: false });
     await mount({ rows: [row(0), row(1)], limitReached: true, next: next0 });
-    expect(host.textContent).toContain('معروض 2 حصة');
+    expect(visible(host.textContent)).toContain('معروض 1-2 حصة');
     expect(ids()).toEqual(['fictional-lesson-0', 'fictional-lesson-1']);
     await act(async () => { button()!.click(); });
     expect(spy).toHaveBeenCalledTimes(1);

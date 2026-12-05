@@ -30,3 +30,20 @@
   .integrations-grid { grid-template-columns: minmax(0, 1fr); }
   .integration-card > button { align-self: stretch; }
 }
+
+/* موبايل (QA 5 ديسمبر): جدول أسماء المراحل يتحوّل كروت عشان خانة «الاسم المعروض» ما تتقصّش. */
+@media (max-width: 600px) {
+  .settings-labels-table, .settings-labels-table tbody, .settings-labels-table tr, .settings-labels-table td { display: block; width: 100%; }
+  .settings-labels-table thead { display: none; }
+  .settings-labels-table tr { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: .65rem .75rem; margin-block-end: .6rem; background: var(--surface); }
+  .settings-labels-table td { padding: .22rem 0; border: 0; min-width: 0; }
+  .settings-labels-table td input { width: 100%; min-width: 0; }
+}
+
+/* عيبة 4ب (باص 390، 5 ديسمبر): .screen-table-scroll table بيفرض min-width:36rem، فخانة «الاسم المعروض»
+   كانت 550px جوه حاوية 330. الكروت محتاجة الجدول ياخد عرض الحاوية والسكرول الأفقي يتشال. */
+@media (max-width: 640px) {
+  .screen-table-scroll:has(> table.settings-labels-table) { overflow-x: visible; }
+  .screen-table-scroll > table.settings-labels-table { min-width: 0; width: 100%; max-width: 100%; }
+  .settings-labels-table input, .settings-labels-table select { max-width: 100%; box-sizing: border-box; }
+}

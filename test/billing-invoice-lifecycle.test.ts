@@ -7,6 +7,7 @@ import { TxImpl } from '../src/worker/tx';
 import { buildRuntime } from '../src/worker/registry';
 import { dispatchEvent } from '../src/worker/outbox';
 import { def,module } from '../src/modules/billing/module';
+import { module as chatterModule } from '../src/modules/chatter/module';
 import { record,type Ctx } from '../src/modules/billing/service';
 import { createInvoiceDraft,reviseInvoiceDraft,cancelInvoiceDraft,readInvoiceDraft,normalizeDraft,DISCOUNT_CAP_KEY,OWNER_DISCOUNT_CAP_KEY } from '../src/modules/billing/invoice-drafts';
 import { list as listBilling } from '../src/modules/billing/service';
@@ -107,7 +108,7 @@ describe('atomic confirmation and corrections',()=>{
     expect(lines).toHaveLength(3);expect(await issues()).toEqual([]);
     const before=await snapshot();expect(await confirm(id,owner)).toEqual(r);expect(await snapshot()).toEqual(before);
     const ev=(await rows('events')).find(e=>e.name==='invoice.issued'&&JSON.parse(String(e.payload_json)).invoiceId===r.invoice_id)!;
-    const prior=await rows('journal_entries');expect(await dispatchEvent(env,buildRuntime([module]),String(ev.id),now)).toBe('done');expect(await rows('journal_entries')).toEqual(prior);
+    const prior=await rows('journal_entries');expect(await dispatchEvent(env,buildRuntime([module,chatterModule]),String(ev.id),now)).toBe('done');expect(await rows('journal_entries')).toEqual(prior);
   });
   it('confirmation fails atomically while disabled, closed, cap lowered, or finalization fails; retry succeeds',async()=>{
     const {body}=await fixture(),id=await draft(body);

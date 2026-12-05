@@ -18,7 +18,7 @@ const surface = [
   '/api/reports/acquisition', '/api/reports/decision-metrics', '/api/reports/marketing-revenue', '/api/reports/marketing-ads', '/api/reports/revenue-series', '/api/reports/ads',
   ...routes.slice(1), '/api/reports/weekly', '/api/reports/monthly',
 ];
-const expected = { owner: 'all', admin: 'all', marketing: 'all', sales: 'team', coordinator: null, teacher: null } as const;
+const expected = { owner: 'all', admin: 'all', marketing: 'all', accountant: 'all', sales: 'team', coordinator: null, teacher: null } as const;
 
 describe('reports permission and scope', () => {
   it('pins the current grants and registered read-only surface', () => {

@@ -10,10 +10,10 @@ import { REASON_TEXT } from '../shared/reason-text';
 const FIELD_LABELS: Record<string, string> = {
   name: 'الاسم', label: 'الاسم', reason: 'السبب', title: 'العنوان', note: 'الملاحظة', notes: 'الملاحظات',
   amount: 'المبلغ', currency: 'العملة', period: 'الشهر', date: 'التاريخ', phone: 'رقم التليفون', email: 'البريد الإلكتروني',
-  username: 'اسم المستخدم', code: 'الكود', number: 'الرقم', description: 'الوصف', allocations: 'توزيعات الدفعة',
+  username: 'اسم المستخدم', password: 'كلمة السر', current_password: 'كلمة السر الحالية', code: 'الكود', number: 'الرقم', description: 'الوصف', allocations: 'توزيعات الدفعة',
   // أسماء الحقول اللي بتظهر للموظف فعلًا في الشاشات (قائمة المالك المصححة، 4 Dec 2026)
-  account_id: 'الحساب المستلم', duplicate_ack: 'الإقرار', reason_code: 'سبب الرفض', reason_note: 'الملاحظة',
-  requester_user_id: 'مقدم الطلب', status: 'الحالة',
+  account_id: 'الحساب المستلم', duplicate_ack: 'الإقرار', reason_code: 'سبب المرتجع', reason_note: 'الملاحظة',
+  requester_user_id: 'مقدم الطلب', status: 'الحالة', posting_date: 'تاريخ الترحيل', source_id: 'رقم السجل', payment_id: 'رقم الدفعة', reference: 'المرجع', active: 'حالة الحساب',
 };
 
 const isReason = (v: unknown): v is ApiErrorReason => typeof v === 'string' && (API_ERROR_REASONS as readonly string[]).includes(v);

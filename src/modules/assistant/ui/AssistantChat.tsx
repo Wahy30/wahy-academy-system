@@ -6,7 +6,7 @@ import './assistantChat.css';
 
 interface Msg { id: string; question: string; answer: string | null; status: 'pending' | 'ready' | 'failed'; created_at: string; updated_at?: string }
 const ERR: Record<string, string> = { assistant_disabled: 'المساعد مقفول. المالك أو الإدارة يفعّلوه من الإعدادات.', assistant_daily_limit: 'الحد اليومي للمساعد خلص. يرجع بكرة.', assistant_busy: 'استنى الرد اللي قبله يخلص.' };
-const SUGGESTIONS = ['كام كارت في كل مرحلة؟', 'كام تجربة الأسبوع اللي فات؟', 'مهامي المفتوحة إيه؟', 'إزاي أضيف أسرة جديدة؟'];
+const SUGGESTIONS = ['كام بطاقة في كل مرحلة؟', 'كام تجربة الأسبوع اللي فات؟', 'مهامي المفتوحة إيه؟', 'إزاي أضيف أسرة جديدة؟'];
 const TZ = 'Africa/Cairo';
 const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(iso));
 const timeText = (iso: string) => new Intl.DateTimeFormat('ar-EG', { timeZone: TZ, hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
@@ -64,7 +64,7 @@ export function AssistantChat({ page }: { page: string }) {
   }
   const send = (e: FormEvent) => { e.preventDefault(); void ask(text); };
   async function clear() {
-    if (!window.confirm('مسح المحادثة مع المساعد؟')) return;
+    if (!window.confirm('حذف المحادثة مع المساعد؟')) return;
     try { await api('POST', '/assistant/chat/clear', {}); setItems([]); } catch (err) { setError(errorText(err)); }
   }
   let lastDay = '';
@@ -73,7 +73,7 @@ export function AssistantChat({ page }: { page: string }) {
       <header className="assistant-head">
         <span className="assistant-avatar"><Sparkle /></span>
         <div className="assistant-title"><strong>مساعد وحي</strong><span><i className="assistant-dot" />{pending ? 'بيكتب…' : 'بيقرا من بيانات السيستم حسب صلاحيتك'}</span></div>
-        <button type="button" className="assistant-icon" aria-label="مسح المحادثة" title="مسح المحادثة" onClick={() => void clear()} disabled={items.length === 0}><TrashIcon /></button>
+        <button type="button" className="assistant-icon" aria-label="حذف المحادثة" title="حذف المحادثة" onClick={() => void clear()} disabled={items.length === 0}><TrashIcon /></button>
         <button type="button" className="assistant-icon" aria-label="قفل" title="قفل" onClick={() => setOpen(false)}><CloseIcon /></button>
       </header>
       <div className="assistant-list" ref={list} aria-live="polite">

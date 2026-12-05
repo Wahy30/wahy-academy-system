@@ -13,7 +13,7 @@ function month(v:unknown):string{
 const STATE_SQL=`SELECT COALESCE((SELECT MAX(version) FROM period_lock_actions WHERE period=?1),0) AS version,
   EXISTS(SELECT 1 FROM ledger_effective_period_locks WHERE period=?1) AS locked`;
 export async function readPeriodState(ctx:Ctx,input:unknown){
-  await ledgerAuth(ctx);const period=month(input),state=await ctx.db.prepare(STATE_SQL).bind(period).first<{version:number;locked:number}>();
+  await ledgerAuth(ctx,false,false,true);const period=month(input),state=await ctx.db.prepare(STATE_SQL).bind(period).first<{version:number;locked:number}>();
   if(!state)return conflict('period state unavailable','invalid_state');
   return {period,version:state.version,locked:state.locked===1};
 }

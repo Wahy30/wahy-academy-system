@@ -19,7 +19,7 @@ export function TaskCreateForm({me,busy,onSubmit,onCancel}:{me:Me;busy:boolean;o
     : scope==='teacher'&&!teacher ? 'اختار المدرس المتعلق بالمهمة.'
     : !validAssignee(assignee) ? 'اختار المسؤول عن المهمة.'
     : !when ? 'حدد موعد التنفيذ.'
-    : !validInstant(body.due_at) ? 'الموعد غير صالح بتوقيت القاهرة.'
+    : !validInstant(body.due_at) ? 'الموعد مش صالح بتوقيت القاهرة.'
     : !valid ? (type==='followup'&&scope!=='family'?'نوع «متابعة» للأسرة بس، غيّر النوع أو النطاق.':'اختار الأسرة أو المدرس من القائمة تاني.')
     : null;
   function changeScope(next:TaskScope){
@@ -44,8 +44,8 @@ export function TaskCreateForm({me,busy,onSubmit,onCancel}:{me:Me;busy:boolean;o
         <AssigneeField me={me} scope={scope} value={assignee} onChange={setAssignee} busy={busy}/>
       </div>
     </fieldset>
-    {when&&!due&&<p role="alert">الموعد غير صالح بتوقيت القاهرة.</p>}
-    <p className="hint">المهام المرتبطة بالفواتير والتجارب والإنذارات بتتولد من النظام، مش من شاشة الإنشاء اليدوي.</p>
+    {when&&!due&&<p role="alert">الموعد مش صالح بتوقيت القاهرة.</p>}
+    <p className="hint">المهام المرتبطة بالفواتير والتجارب والإنذارات بتتولد من السيستم، مش من شاشة الإنشاء اليدوي.</p>
     {reason && <DisabledReason id="task-create-reason">{reason}</DisabledReason>}
     <div className="screen-actions">
       <button className="primary-action" type="submit" disabled={busy||!valid} {...reasonAttrs(reason, 'task-create-reason')}>{busy?'الطلب قيد المراجعة…':'إنشاء المهمة'}</button>
@@ -74,7 +74,7 @@ export function TaskActionForm({me,row,action,busy,onSubmit,onCancel}:ActionProp
     {action==='assign'&&<AssigneeField me={me} scope={row.scope} value={assignee} onChange={setAssignee} busy={busy}/>}
     {action==='reschedule'&&<div className="sales-fields">
       <CairoDateTimeField label="الموعد الجديد بتوقيت القاهرة" value={when} onChange={setWhen} disabled={busy} required/>
-      {when&&!due&&<p role="alert">الموعد غير صالح بتوقيت القاهرة.</p>}
+      {when&&!due&&<p role="alert">الموعد مش صالح بتوقيت القاهرة.</p>}
     </div>}
     <div className="screen-actions">
       <button className="primary-action" type="submit" disabled={busy||!valid}>{busy?'جاري الحفظ…':action==='complete'?'تأكيد الإتمام':'حفظ التعديل'}</button>

@@ -25,7 +25,7 @@ describe('الأدوار الستة وشاشة المستخدمين (المال�
     for (const role of ROLES) {
       const r = await send('POST', '/users', { cookie, body: { name: `Fake ${role}`, username: `fake.${role}`, email: `fake.${role}@example.test`, role, password: PW } });
       expect(r.status).toBe(201);
-      expect(r.json.user).toMatchObject({ role, active: true, totp_enabled: false, mfa_required: role === 'owner' || role === 'admin' });
+      expect(r.json.user).toMatchObject({ role, active: true, totp_enabled: false, mfa_required: role === 'owner' || role === 'admin' || role === 'accountant' });
       expect(r.json.user.password_hash).toBeUndefined();
     }
     const list = await send('GET', '/users', { cookie });
@@ -35,7 +35,7 @@ describe('الأدوار الستة وشاشة المستخدمين (المال�
     // المالك والإدارة الجداد ← لازم يفعلوا 2FA · الباقي يدخل على طول
     for (const role of ROLES) {
       const r = await send('POST', '/auth/login', { body: { username: `fake.${role}`, password: PW }, ip: `10.0.0.${ROLES.indexOf(role) + 1}` });
-      expect(r.json.next).toBe(role === 'owner' || role === 'admin' ? 'enroll' : 'done');
+      expect(r.json.next).toBe(role === 'owner' || role === 'admin' || role === 'accountant' ? 'enroll' : 'done');
     }
   });
 

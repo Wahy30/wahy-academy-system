@@ -16,7 +16,7 @@ export interface Subscription {
 export interface Lesson { id:string; subscription_id:string; family_id:string; teacher_id:string; schedule_id:string|null; local_date:string|null; starts_at:string; ends_at:string; duration_min:number; cairo:LocalSide; client:LocalSide|null; status:LessonStatus; changed_by_party:ChangedByParty|null; rescheduled_to_id:string|null; makeup_of_id:string|null; updated_at:string; /** 0091 — موجود بس للأدوار اللي ليها subscriptions.attendance. */ join_url?:string|null; /** 0092 — مصدر الرابط: الحصة نفسها ولا افتراضي المدرس. */ join_url_source?:'lesson'|'teacher'|null; /** اسم الطفل بس، من الحصة نفسها (المدرس مالوش families.read). */ child_name?:string|null }
 export interface SubscriptionQuery { status:string; teacher_id:string; child_id:string; family_id:string; pause_reservation_state:string; limit:number }
 export interface LessonQuery { status:string; teacher_id:string; subscription_id:string; from:string; to:string; limit:number }
-export interface Limited<T> { rows:T[]; limitReached:boolean; next?:{starts_at:string;id:string} }
+export interface Limited<T> { rows:T[]; limitReached:boolean; next?:{starts_at:string;id:string}; /** إجمالي المطابق للفلتر على السيرفر (بند 4 Dec 2026) */ total?:number }
 export interface FamilyNames { id:string; assignee_id:string; parent_name:string|null; children:{id:string;name:string}[] }
 export type SubscriptionLabels=Record<'packages'|'subscription_statuses'|'stop_reasons',Label[]>;
 export type LessonLabels=Record<'lesson_statuses'|'changed_by_parties',Label[]>;

@@ -1,6 +1,7 @@
 // تقرير التقدم الشهري (مرحلة ٢ — CLAUDE.md §٦ progress_reports): المدرس بيكتب لطلابه بس، المتابعة بتراجع وتبعت.
 // الإرسال لولي الأمر = حدث progressReport.sent ← المحادثات بتبعت الرسالة (نفس حارس الإرسال) وبتسجلها في message_log.
 // تقرير كويس (rating ≥ الحد) أو ختم سورة ← referral.askSuggested (families بتسجل الطلب والمهام بتطلّع المهمة لو مسموح).
+import { REASON_TEXT } from '../../shared/reason-text';
 import { ApiError, type Authorization } from '../../contracts/api';
 import { readConfig } from '../../config/read';
 import { likeContains, normalizedText, searchNameKey, searchNameSql } from '../../shared/text';
@@ -120,7 +121,7 @@ export async function submitReport(ctx: Ctx, input: Record<string, unknown>) {
   ctx.tx.assert(CANONICAL_FAMILY_SQL + ' AND anonymized_at IS NULL', [sub.family_id]);
   let id: string;
   if (old) {
-    if (old.status === 'sent') throw new ApiError('conflict', 'report already sent to the parent');
+    if (old.status === 'sent') throw new ApiError('conflict', REASON_TEXT.report_already_sent, 'report_already_sent');
     if (typeof input.expected_updated_at !== 'string') invalid('expected_updated_at required (reload)');
     ctx.tx.expect('progress_reports', old.id, input.expected_updated_at as string);
     ctx.tx.run(
@@ -161,7 +162,7 @@ async function reviewable(ctx: Ctx, id: string, input: Record<string, unknown>) 
 /** المراجعة (المتابعة/التنسيق): ممكن تصلح الصياغة قبل الإرسال. */
 export async function reviewReport(ctx: Ctx, id: string, input: Record<string, unknown>) {
   const r = await reviewable(ctx, id, input);
-  if (r.status === 'sent') throw new ApiError('conflict', 'report already sent');
+  if (r.status === 'sent') throw new ApiError('conflict', REASON_TEXT.report_already_sent, 'report_already_sent');
   const notes = Object.prototype.hasOwnProperty.call(input, 'teacher_notes') ? normalizedText(input.teacher_notes, 'teacher_notes', 1000, false, 'multiline') : r.teacher_notes;
   const at = ctx.now.toISOString();
   ctx.tx.expect('progress_reports', r.id, input.expected_updated_at as string);
@@ -174,7 +175,7 @@ export async function reviewReport(ctx: Ctx, id: string, input: Record<string, u
 /** الإرسال لولي الأمر: الحالة sent + حدث (المحادثات بتبعت الرسالة بعد الطلب) + اقتراح طلب ترشيح لو التقرير كويس. */
 export async function sendReport(ctx: Ctx, id: string, input: Record<string, unknown>) {
   const r = await reviewable(ctx, id, input);
-  if (r.status === 'sent') throw new ApiError('conflict', 'report already sent');
+  if (r.status === 'sent') throw new ApiError('conflict', REASON_TEXT.report_already_sent, 'report_already_sent');
   const at = ctx.now.toISOString();
   ctx.tx.expect('progress_reports', r.id, input.expected_updated_at as string);
   ctx.tx.assert(CANONICAL_FAMILY_SQL + ' AND anonymized_at IS NULL', [r.family_id]);

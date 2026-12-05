@@ -8,7 +8,7 @@ import { canReadSystemHealth, loadSystemHealth, type CronSignal, type HealthStat
 import { NumberValue, ReportResult } from './ReportComponents';
 
 const STATUS_LABEL:Record<HealthStatus,string>={ok:'سليم',stale:'متأخر',failed:'فيه فشل',unknown:'غير معروف'};
-const Status=({s}:{s:HealthStatus})=><span className={'health-status health-'+s}><StatusBadge>{STATUS_LABEL[s]}</StatusBadge></span>;
+const Status=({s,label}:{s:HealthStatus;label?:string})=><span className={'health-status health-'+s}><StatusBadge>{label??STATUS_LABEL[s]}</StatusBadge></span>;
 const hours=(ms:number|null)=>ms===null?null:Math.round(ms/36e5*10)/10;
 function CronRow({label,c}:{label:string;c:CronSignal}){
   return <tr><th scope="row">{label}</th><td><Status s={c.status}/></td><td>{c.lastSuccessAt?formatInstant(c.lastSuccessAt):'غير متاح'}</td><td><NumberValue value={hours(c.ageMs)} unit="ساعة"/></td><td><NumberValue value={hours(c.thresholdMs)} unit="ساعة"/></td></tr>;
@@ -28,7 +28,7 @@ function Screen({me}:{me:Me}){
         <article className="reports-metric"><h4>الأحداث</h4><Status s={r.events.status}/><p>فشلت نهائيًا: <NumberValue value={r.events.failed}/> · مستنية إعادة: <NumberValue value={r.events.retryable}/></p></article>
         <article className="reports-metric"><h4>المهام المجدولة</h4><Status s={r.jobs.status}/><p>في الطابور: <NumberValue value={r.jobs.queued}/> · قيد التشغيل: <NumberValue value={r.jobs.running}/> · فشلت: <NumberValue value={r.jobs.failed}/></p></article>
         <article className="reports-metric"><h4>الأرقام اليومية</h4><Status s={r.dailyStats.status}/><p>مؤشرات مش محدثة: <NumberValue value={r.dailyStats.stale}/> من <NumberValue value={r.dailyStats.total}/></p></article>
-        <article className="reports-metric"><h4>تنبيهات النظام المفتوحة</h4><Status s={r.alerts.status}/><p><NumberValue value={r.alerts.open}/> مهمة في صفحة المهام</p></article>
+        <article className="reports-metric"><h4>تنبيهات النظام المفتوحة</h4><Status s={r.alerts.status} label={r.alerts.status==='ok'?'سليم':'محتاج متابعة'}/><p data-alerts>{r.alerts.status==='ok'?'سليم':'يحتاج انتباه'} · مستحق النهارده: <NumberValue value={r.alerts.dueToday}/> · متأخر: <NumberValue value={r.alerts.overdue}/> · مخطط: <NumberValue value={r.alerts.planned}/></p></article>
       </div></>}</ReportResult>
   </section>;
 }

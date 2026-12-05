@@ -1,4 +1,5 @@
 // Ahmed 29 Nov 2026: Google Drive backup status and a manual run from the settings screen. No secret value ever leaves the worker.
+import { REASON_TEXT } from '../../shared/reason-text';
 import { ApiError } from '../../contracts/api';
 import type { RouteHandler } from '../../contracts/module';
 import { readConfigs } from '../../config/read';
@@ -24,8 +25,8 @@ export const backupRunNow: RouteHandler = async (c) => {
   // قاعدة المراجعة (س١): تشغيل النسخ الاحتياطي للمالك بس زي القراءة (QA-I39) — الإدارة ممنوعة.
   if (c.var.auth?.principal.kind !== 'user' || c.var.auth.principal.role !== 'owner') throw new ApiError('forbidden', 'للمالك فقط');
   const result = await queueDriveBackup({ env: c.env, tx: c.var.tx, now: new Date() }, true);
-  if (result === 'not_configured') { await c.var.tx.commit(); throw new ApiError('conflict', 'google drive backup is not configured yet'); }
-  if (result === 'already_running') throw new ApiError('conflict', 'a backup is already running');
+  if (result === 'not_configured') { await c.var.tx.commit(); throw new ApiError('conflict', REASON_TEXT.backup_state, 'backup_state'); }
+  if (result === 'already_running') throw new ApiError('conflict', REASON_TEXT.backup_state, 'backup_state');
   await c.var.tx.commit();
   return c.json({ result });
 };

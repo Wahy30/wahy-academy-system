@@ -3,7 +3,8 @@ import { addDays, cairoToday } from '../shared/time';
 import { api, ROLE_LABELS, type Me } from './api';
 import { canOpenPage, permissionScope, type Page } from './access';
 import { Icon } from './icons';
-import { groupIconSrc, NAV_GROUPS, PAGE_ICONS, pageLabel } from './Navigation';
+import { groupIconSrc, PAGE_ICONS, pageLabel } from './Navigation';
+import { SECTIONS, visibleItems } from './shell/sections';
 import { OwnerDashboard, canSeeOwnerDashboard } from './OwnerDashboard';
 import type { PageArgs } from './App';
 
@@ -23,9 +24,9 @@ const count = async (path: string, key: string, signal: AbortSignal, keep: (r: R
 function tilesFor(me: Me): Tile[] {
   const today = cairoToday(new Date()), all = (p: Parameters<typeof permissionScope>[1]) => permissionScope(me, p) === 'all';
   const t: Tile[] = [];
-  if (canOpenPage(me, 'families')) t.push({ key: 'families', label: 'الأسر والعملاء', sub: 'الكروت المسجلة في نطاقك · أول 100', page: 'families', icon: 'users', load: s => count('/families?limit=100', 'families', s) });
+  if (canOpenPage(me, 'families')) t.push({ key: 'families', label: 'الأسر', sub: 'الأسر المسجلة في نطاقك · أول 100', page: 'families', icon: 'users', load: s => count('/families?limit=100', 'families', s) });
   if (canOpenPage(me, 'trials') && all('trials.read')) t.push({ key: 'trials', label: 'تجارب الأسبوع', sub: 'من النهارده لـ 7 أيام · أول 200', page: 'trials', icon: 'trial', tone: 'gold', load: s => count('/trials?' + new URLSearchParams({ from: today, to: addDays(today, 7), limit: String(LIMIT) }), 'trials', s) });
-  if (canOpenPage(me, 'subscriptions')) t.push({ key: 'subs', label: 'اشتراكات نشطة', sub: 'سارية (بتشمل اللي بتبدأ قريب) · أول 200', page: 'subscriptions', icon: 'sub', tone: 'info', load: s => count('/subscriptions?' + new URLSearchParams({ status: 'active', limit: String(LIMIT) }), 'subscriptions', s) });
+  if (canOpenPage(me, 'subscriptions')) t.push({ key: 'subs', label: 'اشتراكات نشطة', sub: 'بتشمل اللي بتبدأ قريب · أول 200', page: 'subscriptions', icon: 'sub', tone: 'info', load: s => count('/subscriptions?' + new URLSearchParams({ status: 'active', limit: String(LIMIT) }), 'subscriptions', s) });
   if (canOpenPage(me, 'lessons') && all('subscriptions.read')) t.push({ key: 'lessons', label: 'حصص النهارده', sub: 'بتوقيت القاهرة · أول 200', page: 'lessons', icon: 'lesson', load: s => count('/lessons?' + new URLSearchParams({ from: today, to: addDays(today, 1), limit: String(LIMIT) }), 'lessons', s) });
   if (canOpenPage(me, 'teachers') && all('teachers.read')) t.push({ key: 'teachers', label: 'المدرسين', sub: 'النشطين · أول 500', page: 'teachers', icon: 'teacher', tone: 'gold', load: s => count('/teachers', 'teachers', s, r => r.active === true) });
   if (canOpenPage(me, 'tasks')) t.push({ key: 'tasks', label: 'مهام مفتوحة', sub: 'المفتوحة في نطاقك · أول 30', page: 'tasks', icon: 'task', tone: 'warn', load: s => count('/tasks?status=open&limit=30', 'rows', s) });
@@ -35,9 +36,10 @@ const QUICK: Page[] = ['families', 'trials', 'subscriptions', 'lessons', 'tasks'
 
 // كروت الأقسام الستة: أيقونة فاتحة 32px جنب اسم القسم، والكارت بيفتح أول صفحة متاحة في القسم.
 function SectionCards({ me, onNavigate }: { me: Me; onNavigate: (page: Page) => void }) {
-  const sections = NAV_GROUPS.map(g => ({ title: g.title!, pages: g.pages.filter(p => canOpenPage(me, p)) })).filter(g => g.pages.length > 0);
+  // كروت الأقسام من تعريف الشل نفسه: الكارت بيفتح لوحة القسم (أول عنصر متاح) مش أول صفحة في قائمة قديمة.
+  const sections = SECTIONS.map(s => ({ title: s.label, home: (visibleItems(me, s)[0]?.page ?? s.home) })).filter(s => visibleItems(me, SECTIONS.find(x => x.label === s.title)!).length > 0);
   if (!sections.length) return null;
-  return <section className="section-cards" aria-label="أقسام النظام">{sections.map(g => <button type="button" key={g.title} className="section-card" onClick={() => onNavigate(g.pages[0]!)}>
+  return <section className="section-cards" aria-label="أقسام النظام">{sections.map(g => <button type="button" key={g.title} className="section-card" onClick={() => onNavigate(g.home)}>
     <img src={groupIconSrc(g.title, 'light')} alt="" width={32} height={32} aria-hidden="true" />
     <span>{g.title}</span>
   </button>)}</section>;

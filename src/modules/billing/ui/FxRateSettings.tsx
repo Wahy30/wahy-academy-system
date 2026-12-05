@@ -11,7 +11,7 @@ import { DisabledReason, reasonAttrs } from '../../../web/disabled-reason';
 interface Src { code: string; label: string; url: string; attribution: { text: string; url: string } | null; enabled: boolean; updated_at: string | null }
 interface Sources { sources: Src[]; last_rate: { effective_date: string; rate_scaled: number; status: string; source: string } | null }
 const STATUS: Record<string, string> = { accepted: 'تلقائي', carried: 'مرحَّل من يوم سابق', manual: 'يدوي' };
-const FROM: Record<string, string> = { cbe: 'البنك المركزي', bank: 'بنك', other: 'غير ذلك' };
+const FROM: Record<string, string> = { cbe: 'البنك المركزي', bank: 'بنك', other: 'حاجة تانية' };
 const today = () => new Date().toISOString().slice(0, 10);
 export function FxRateSettings({ me }: { me: Me }) {
   if (!canChangePeriodLock(me)) return <p role="alert">الصفحة مش متاحة لحسابك.</p>;
@@ -37,19 +37,19 @@ export function FxRateSettings({ me }: { me: Me }) {
     <Result resource={resource} reload={reload}>{(d) => <>
       <section className="billing-panel" aria-label="المصادر">
         <h3>المصادر (قائمة ثابتة)</h3>
-        <p className="hint">{d.last_rate ? 'آخر سعر: ' + d.last_rate.effective_date + ' — 1 USD = ' + showRate(d.last_rate.rate_scaled, 1_000_000) + ' EGP (' + (STATUS[d.last_rate.status] ?? 'غير معروف') + ')' : 'مفيش سعر لسه.'}</p>
+        <p className="hint">{d.last_rate ? 'آخر سعر: ' + d.last_rate.effective_date + ' — 1 USD = ' + showRate(d.last_rate.rate_scaled, 1_000_000) + ' EGP (' + (STATUS[d.last_rate.status] ?? 'مش معروف') + ')' : 'مفيش سعر لسه.'}</p>
         <Table label="مصادر سعر الصرف">
           <thead><tr><th scope="col">المصدر</th><th scope="col">الحالة</th><th scope="col">تجربة</th></tr></thead>
           <tbody>{d.sources.map((s) => <tr key={s.code}>
             <td>{s.label}{s.attribution && <><br /><a href={s.attribution.url} target="_blank" rel="noopener noreferrer">{s.attribution.text}</a></>}</td>
-            <td>{s.enabled ? 'نشط' : 'غير نشط'} <button type="button" disabled={busy || !s.updated_at} {...reasonAttrs(busy || !s.updated_at ? 'استنى لما التحديث يخلص.' : null, 'fx-source-' + s.code)} onClick={() => void run(() => api('POST', '/billing/fx-sources/enable', { code: s.code, enabled: !s.enabled, expected_updated_at: s.updated_at }), s.enabled ? 'اتقفل المصدر.' : 'اتفتح المصدر.')}>{s.enabled ? 'إقفال' : 'تشغيل'}</button>{(busy || !s.updated_at) && <DisabledReason id={'fx-source-' + s.code}>استنى لما التحديث يخلص.</DisabledReason>}</td>
+            <td>{s.enabled ? 'نشط' : 'مش نشط'} <button type="button" disabled={busy || !s.updated_at} {...reasonAttrs(busy || !s.updated_at ? 'استنى لما التحديث يخلص.' : null, 'fx-source-' + s.code)} onClick={() => void run(() => api('POST', '/billing/fx-sources/enable', { code: s.code, enabled: !s.enabled, expected_updated_at: s.updated_at }), s.enabled ? 'اتقفل المصدر.' : 'اتفتح المصدر.')}>{s.enabled ? 'إقفال' : 'تشغيل'}</button>{(busy || !s.updated_at) && <DisabledReason id={'fx-source-' + s.code}>استنى لما التحديث يخلص.</DisabledReason>}</td>
             <td><button type="button" onClick={() => void test(s.code)}>جرّب الاتصال</button> <span role="status">{tests[s.code]}</span></td>
           </tr>)}</tbody>
         </Table>
       </section>
       <section className="billing-panel" aria-label="سعر يدوي">
         <h3>سعر يدوي (لو الجلب التلقائي فشل)</h3>
-        <p className="hint">بيتقبل بس لو مفيش سعر تلقائي سليم لليوم ده. لازم مصدر ومرجع. السعر اليدوي مش بيتغيّر ولا بيتمسح تلقائيًا.</p>
+        <p className="hint">بيتقبل بس لو مفيش سعر تلقائي سليم لليوم ده. لازم مصدر ومرجع. السعر اليدوي مش بيتغيّر ولا بيتحذف تلقائيًا.</p>
         <div className="billing-fields">
           <label>ساري من<input type="date" dir="ltr" value={day} onChange={(e) => setDay(e.target.value)} /></label>
           <label>1 USD = كام EGP<input dir="ltr" inputMode="decimal" placeholder="51.25" value={rate} onChange={(e) => setRate(e.target.value)} /></label>

@@ -7,6 +7,7 @@ import type { Me,Role } from '../api';
 import { Reports } from '../../modules/reports/ui/Reports';
 import { loadFunnel,loadHours,loadStopReasons,validRange,validMonth } from '../../modules/reports/ui/client';
 import { numberText } from '../../modules/reports/ui/ReportComponents';
+import { menuItem } from './shell-nav';
 const me=(role:Role,permissions=['reports.read','account.self']):Me=>({user:{id:'fictional-'+role,name:'تجريبي',username:'fake',role,totp_enabled:true,mfa_required:true},permissions});
 const meta={source:'system',timezone:'Africa/Cairo',status:'Partial Task 10 — UNREVIEWED'};
 const sample={count:7,small_sample:true};
@@ -14,7 +15,7 @@ const response=(data:unknown,status=200)=>new Response(JSON.stringify(data),{sta
 const reportCalls=(f:{mock:{calls:readonly (readonly unknown[])[]}})=>f.mock.calls.filter(c=>String(c[0]).startsWith('/api/reports/'));
 function backend(url:string){
   const u=new URL(url,'https://fictional.invalid'),month=u.searchParams.get('month')??'2026-11',from=u.searchParams.get('from'),to=u.searchParams.get('to');
-  if(u.pathname==='/api/reports/funnel')return response({...meta,basis:'event_date',from,to,to_exclusive:true,entered:{qualified:7},converted:7,samples:{entered:{qualified:sample,active:{count:0,small_sample:true}},converted:sample},agreed_amount:9999999,teacher_notes:'FICTIONAL_PRIVATE'});
+  if(u.pathname==='/api/reports/funnel')return response({...meta,basis:u.searchParams.get('basis')==='first_conversation'?'first_conversation':'event_date',from,to,to_exclusive:true,cohort_size:9,conversion_percent:50,entered:{qualified:7},converted:7,samples:{entered:{qualified:sample,active:{count:0,small_sample:true}},converted:sample,cohort:sample},agreed_amount:9999999,teacher_notes:'FICTIONAL_PRIVATE'});
   if(u.pathname==='/api/reports/hours')return response({...meta,month,opening_hours:12,closing_hours:0,hours_churn_percent:null,students_active_start:7,student_churn_percent:0,samples:{opening_students:sample,hours_churn:sample},payroll:9999999});
   if(u.pathname==='/api/reports/stop-reasons'){const [y,m]=month.split('-').map(Number);return response({...meta,month,previous_month:m===1?(y-1)+'-12':y+'-'+String(m-1).padStart(2,'0'),samples:{current:sample,previous:sample},reasons:[{stop_reason_key:'other',count:7,hours:12,previous_count:8,previous_hours:15,count_delta:-1,hours_delta:-3,small_sample:true,previous_small_sample:true}]});}
   if(u.pathname.startsWith('/api/settings/labels/'))return response({labels:[{key:'qualified',label:'مؤهل تجريبي',default_label:'مؤهل',customized:true},{key:'other',label:'سبب تجريبي',default_label:'أخرى',customized:true}]});
@@ -26,14 +27,14 @@ describe('reports dashboard pilot',()=>{
   afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();});
   it.each(['sales','coordinator','teacher'] as const)('denies %s nav, component and adapter, even with supplied permission',async role=>{
     const actor=me(role),fetch=vi.fn(async(url:string)=>url==='/api/auth/me'?response(actor):backend(url));vi.stubGlobal('fetch',fetch);
-    expect(canOpenPage(actor,'reports')).toBe(false);await act(async()=>root.render(<App/>));expect(Array.from(host.querySelectorAll('nav button')).some(b=>b.textContent==='التقارير')).toBe(false);
+    expect(canOpenPage(actor,'reports')).toBe(false);await act(async()=>root.render(<App/>));expect(await menuItem(host,'التقارير',act,'reports')).toBeUndefined();
     await act(async()=>root.render(<Reports me={actor}/>));expect(host.textContent).toContain('الصفحة مش متاحة');const signal=new AbortController().signal;await expect(loadFunnel(actor,'2026-11-01','2026-12-01',signal)).rejects.toMatchObject({status:403});await expect(loadHours(actor,'2026-11',signal)).rejects.toMatchObject({status:403});await expect(loadStopReasons(actor,'2026-11',signal)).rejects.toMatchObject({status:403});expect(reportCalls(fetch)).toHaveLength(0);
   });
   it.each(['owner','admin','marketing'] as const)('allows %s only with reports.read',role=>{expect(canOpenPage(me(role),'reports')).toBe(true);expect(canOpenPage(me(role,[]),'reports')).toBe(false);});
   it('marketing navigation uses only aggregate report endpoints and ignores extra financial/private fields',async()=>{
     const actor=me('marketing'),fetch=vi.fn(async(url:string)=>url==='/api/auth/me'?response(actor):backend(url));vi.stubGlobal('fetch',fetch);await act(async()=>root.render(<App/>));
-    const click=async(label:string)=>{const b=Array.from(host.querySelectorAll<HTMLButtonElement>('nav button')).find(b=>b.textContent===label);expect(b).toBeDefined();await act(async()=>b!.click());};
-    await click('التقارير');expect(host.textContent).toContain('مؤهل تجريبي');expect(host.textContent).toContain('عينة صغيرة');expect(host.textContent).not.toContain('FICTIONAL_PRIVATE');
+    const click=async(label:string)=>{const b=await menuItem(host,label,act);expect(b).toBeDefined();await act(async()=>b!.click());};
+    await menuItem(host,'التقارير',act,'reports').then(async b=>{expect(b).toBeDefined();await act(async()=>b!.click());});expect(host.textContent).toContain('مؤهل تجريبي');expect(host.textContent).toContain('عينة صغيرة');expect(host.textContent).not.toContain('FICTIONAL_PRIVATE');
     await click('الساعات والنمو');expect(host.textContent).toContain('غير متاح');expect(host.textContent).not.toContain(numberText(9999999));
     await click('أسباب التوقف');expect(host.querySelector('.reports-desktop-reasons table')).not.toBeNull();expect(host.querySelector('.reports-mobile-reasons .reports-reason-card')?.textContent).toContain('سبب تجريبي');
     expect(reportCalls(fetch).map(c=>new URL(String(c[0]),'https://fictional.invalid').pathname)).toEqual(['/api/reports/funnel','/api/reports/hours','/api/reports/stop-reasons']);
@@ -56,7 +57,8 @@ describe('reports dashboard pilot',()=>{
   });
   it.each([true,false])('renders all Arabic stage labels with catalog available=%s',async available=>{
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>!available&&url.startsWith('/api/settings/labels/')?response({error:{code:'internal'}},500):backend(url)));
-    await act(async()=>root.render(<Reports me={me('marketing')}/>));
+    // قرار 4 Dec 2026: الأساس الافتراضي بقى «أول محادثة»، والتست ده عن تسميات المراحل فأساسه صريح «بتاريخ الحدث».
+    await act(async()=>root.render(<Reports me={me('marketing')} initialBasis="event_date"/>));
     const tab=host.querySelector('.reports-tabs button[aria-pressed=true]');expect(tab?.textContent).toBe('مراحل التحويل');
     const labels=Array.from(host.querySelectorAll('.reports-bar-header > span:first-child')).map(el=>el.textContent);
     expect(labels).toEqual(['محادثة جديدة',available?'مؤهل تجريبي':'عميل مؤهل','تجربة محجوزة','تجربة حضرت','عرض اتقدم','مشترك (مستني الدفع)','مدفوع','مستمر','خسارة','غير مؤهل']);
@@ -69,7 +71,7 @@ describe('reports dashboard pilot',()=>{
   });
   it('Gemini 171: an unavailable funnel summary shows one honest notice, not a wall of «غير متاح» cells',async()=>{
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>{
-      if(url.startsWith('/api/reports/funnel')){const u=new URL(url,'https://fictional.invalid');return response({...meta,basis:'event_date',from:u.searchParams.get('from'),to:u.searchParams.get('to'),to_exclusive:true,entered:null,converted:null,summary_status:'unavailable',samples:{entered:{qualified:null},converted:null},converted_note:'x',entered_note:'x'});}
+      if(url.startsWith('/api/reports/funnel')){const u=new URL(url,'https://fictional.invalid');return response({...meta,basis:u.searchParams.get('basis')==='first_conversation'?'first_conversation':'event_date',from:u.searchParams.get('from'),to:u.searchParams.get('to'),to_exclusive:true,entered:null,converted:null,summary_status:'unavailable',samples:{entered:{qualified:null},converted:null},converted_note:'x',entered_note:'x'});}
       return backend(url);
     }));
     await act(async()=>root.render(<Reports me={me('owner')}/>));
@@ -84,10 +86,10 @@ describe('reports dashboard pilot',()=>{
   });
   it('shows empty reason report without making a synthetic row',async()=>{
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>{if(!url.startsWith('/api/reports/stop-reasons'))return backend(url);const month=new URL(url,'https://fictional.invalid').searchParams.get('month')!,[y,m]=month.split('-').map(Number);return response({...meta,month,previous_month:m===1?(y-1)+'-12':y+'-'+String(m-1).padStart(2,'0'),reasons:[],samples:{current:{count:0,small_sample:true},previous:{count:0,small_sample:true}}});}));
-    await act(async()=>root.render(<Reports me={me('owner')}/>));const b=Array.from(host.querySelectorAll<HTMLButtonElement>('nav button')).find(b=>b.textContent==='أسباب التوقف')!;await act(async()=>b.click());expect(host.textContent).toContain('لا توجد أسباب توقف مسجلة');expect(host.querySelector('.reports-reason-card')).toBeNull();
+    await act(async()=>root.render(<Reports me={me('owner')}/>));const b=(await menuItem(host,'أسباب التوقف',act))!;await act(async()=>b.click());expect(host.textContent).toContain('لا توجد أسباب توقف مسجلة');expect(host.querySelector('.reports-reason-card')).toBeNull();
   });
   it('revoking marketing scope hides page and drops pending data',async()=>{
     let actor=me('marketing'),finish:(r:Response)=>void=()=>{};const pending=new Promise<Response>(r=>{finish=r;});const fetch=vi.fn(async(url:string,init?:RequestInit)=>url==='/api/auth/me'?response(actor):url.startsWith('/api/reports/')?pending:backend(url));vi.stubGlobal('fetch',fetch);
-    await act(async()=>root.render(<App/>));const b=Array.from(host.querySelectorAll<HTMLButtonElement>('nav button')).find(b=>b.textContent==='التقارير')!;await act(async()=>b.click());const req=fetch.mock.calls.find(c=>c[0].startsWith('/api/reports/'));expect(req).toBeDefined();actor={...me('sales'),user:{...me('sales').user,id:actor.user.id}};await act(async()=>window.dispatchEvent(new Event('focus')));expect(req?.[1]?.signal?.aborted).toBe(true);await act(async()=>finish(response({...meta,entered:{qualified:987654},converted:987654})));expect(host.textContent).not.toContain(numberText(987654));expect(host.textContent).toContain('الصفحة مش متاحة');
+    await act(async()=>root.render(<App/>));const b=(await menuItem(host,'التقارير',act,'reports'))!;await act(async()=>b.click());const req=fetch.mock.calls.find(c=>c[0].startsWith('/api/reports/'));expect(req).toBeDefined();actor={...me('sales'),user:{...me('sales').user,id:actor.user.id}};await act(async()=>window.dispatchEvent(new Event('focus')));expect(req?.[1]?.signal?.aborted).toBe(true);await act(async()=>finish(response({...meta,entered:{qualified:987654},converted:987654})));expect(host.textContent).not.toContain(numberText(987654));expect(host.textContent).toContain('الصفحة مش متاحة');
   });
 });

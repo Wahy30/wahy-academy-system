@@ -2,8 +2,9 @@ import { env } from 'cloudflare:test';
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 import { runDaily } from '../src/worker/cron';
 import { module as billing } from '../src/modules/billing/module';
+import { module as chatterModule } from '../src/modules/chatter/module';
 import { buildRuntime } from '../src/worker/registry';
-const rt=buildRuntime([billing]);
+const rt=buildRuntime([billing,chatterModule]);
 const run=(at:Date)=>runDaily({...env,APP_ENV:'staging'} as never,rt,at);
 const rows=async()=>(await env.DB.prepare("SELECT effective_date,rate_scaled,status,source,carried_from_date FROM exchange_rates WHERE created_by='cron:daily' ORDER BY effective_date,id").all<{effective_date:string;rate_scaled:number;status:string;source:string;carried_from_date:string|null}>()).results;
 function stub(map:Record<string,unknown>){

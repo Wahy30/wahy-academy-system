@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { META_SPEND_MAX_DAYS, validMetaSpendPeriod, type MetaConnectionStatus, type MetaSpendPeriod } from '../../../contracts/meta-connection';
 import { api } from '../../../web/api';
-import { ErrorState, LoadingState } from '../../../web/components';
+import { ErrorState, LoadingState, ltrIsolate } from '../../../web/components';
 import { formatDate } from '../../../web/format';
 import { useMutation } from '../../../web/useMutation';
 import { useResource } from '../../../web/useResource';
@@ -46,7 +46,7 @@ function MetaPeriodReport({connected}: {connected: boolean}) {
       : <ErrorState message="تعذر جلب تقرير الفترة من Meta." retry={report.reload}/>)}
     {data && <>
       <div className="expense-total" role="status">
-        <span>{formatDate(data.from, '') && formatDate(data.to, '') ? <>الإنفاق المتاح من {formatDate(data.from)} إلى {formatDate(data.to)}</> : 'الإنفاق المتاح'}</span>
+        <span>{formatDate(data.from, '') && formatDate(data.to, '') ? <>الإنفاق المتاح من {ltrIsolate(formatDate(data.from))} إلى {ltrIsolate(formatDate(data.to))}</> : 'الإنفاق المتاح'}</span>
         {data.total_minor === null ? <span>Meta ما رجّعتش أرقام صرف للفترة دي.</span> :
           <Money amount={data.total_minor} currency="USD"/>}
       </div>

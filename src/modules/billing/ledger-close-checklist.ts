@@ -5,7 +5,7 @@ import { conflict } from './validation';
 import { readPeriodState } from './ledger-periods';
 import { RECONCILIATION_VIEWS,reconcileLedger } from './ledger-reconciliation';
 export async function readPeriodCloseChecklist(ctx:Ctx,input:unknown){
-  await ledgerAuth(ctx);const v=fields(input,['period','limit','after']),state=await readPeriodState(ctx,v.period);
+  await ledgerAuth(ctx,false,false,true);const v=fields(input,['period','limit','after']),state=await readPeriodState(ctx,v.period);
   const page=await reconcileLedger(ctx,{limit:v.limit,after:v.after});
   // أداء: كل العدّادات + المسودات في batch واحد (رحلة D1 واحدة) بدل ١٥ رحلة.
   const batched=await ctx.db.batch([

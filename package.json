@@ -15,10 +15,12 @@
     "deploy:api:production": "wrangler deploy --env production --var BUILD_SHA:$(git rev-parse --short=12 HEAD)",
     "test": "vitest run && npm run test:web",
     "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.web.json",
-    "test:web": "vitest run --config vitest.web.config.ts"
+    "test:web": "vitest run --config vitest.web.config.ts",
+    "predeploy:check": "node scripts/predeploy-check.mjs"
   },
   "dependencies": {
     "@fontsource/cairo": "^5.3.0",
+    "@odoo/owl": "^2.8.3",
     "hono": "^4.13.21",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -30,7 +32,8 @@
     "@types/react": "^19.3.1",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "jsdom": "27.4.0",
+    "jsdom": "^27.4.0",
+    "sass": "^1.108.2",
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^4.1.12",

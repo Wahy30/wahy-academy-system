@@ -24,7 +24,7 @@ it('تعطيل مستخدم بيسأل تأكيد فيه اسمه، والرفض
   vi.stubGlobal('confirm', confirmMock);
   try {
     await act(async () => root.render(<Users meId="u_owner_fake" />));
-    const toggle = () => Array.from(host.querySelectorAll<HTMLButtonElement>('tbody button')).find((b) => b.textContent === 'تعطيل')!;
+    const toggle = () => Array.from(host.querySelectorAll<HTMLButtonElement>('tbody button')).find((b) => b.textContent === 'إيقاف')!;
     await act(async () => toggle().click());
     expect(confirmMock).toHaveBeenCalledOnce();
     expect(String(confirmMock.mock.calls[0][0])).toContain('Fake User');

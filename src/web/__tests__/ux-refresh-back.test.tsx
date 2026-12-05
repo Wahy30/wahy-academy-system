@@ -6,15 +6,19 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { type Me } from '../api';
+import { openPage } from './shell-nav';
 import { parseHash, toHash } from '../hash-route';
 import { ROLE_GRANTS } from '../../contracts/permissions';
 const fakeMe = (): Me => ({ user: { id: 'fictional-user-a', name: 'موظف تجريبي', username: 'fictional', role: 'owner', totp_enabled: true, mfa_required: false }, permissions: Object.keys(ROLE_GRANTS.owner) });
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 let host: HTMLDivElement, root: Root;
 const render = async (el: React.ReactElement) => { await act(async () => { root.render(el); }); };
-const title = () => host.querySelector('.topbar-title strong')?.textContent;
+// صفحة الأقسام مالهاش كنترول بانل، فالعنوان بييجي من عنوان الصفحة نفسه
+const title = () => host.querySelector('.topbar-title strong')?.textContent ?? host.querySelector('.launcher-title')?.textContent;
 const button = (label: string) => [...host.querySelectorAll('button')].find(b => b.textContent === label);
-const click = async (label: string) => { expect(button(label), 'button ' + label).toBeDefined(); await act(async () => { button(label)!.click(); }); };
+// القائمة الأفقية بتعرض صفحات القسم الحالي: الصفحة بتتوصل من الرئيسية → القسم → الصفحة.
+const buttonOrPage = async (label: string) => button(label) ?? await openPage(host, label, act);
+const click = async (label: string) => { const b = await buttonOrPage(label); expect(b, 'button ' + label).toBeDefined(); await act(async () => { b!.click(); }); };
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   sessionStorage.clear(); localStorage.clear();
@@ -54,7 +58,7 @@ describe('session survival (C5/C15)', () => {
     expect(host.querySelector('h1')?.textContent).not.toBe('سيستم وحي'); // مش شاشة دخول
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     await click('إعادة المحاولة');
-    expect(button('خروج')).toBeDefined(); // إعادة المحاولة بتجيب الجلسة
+    expect(button('تسجيل الخروج')).toBeDefined(); // إعادة المحاولة بتجيب الجلسة
   });
   it('a network failure on the session check at boot does not show the login screen', async () => {
     let calls = 0;
@@ -81,7 +85,7 @@ describe('session survival (C5/C15)', () => {
     await render(<App />);
     await click('المستخدمين'); // شاشة بتعمل نداء البيانات اللي بيرجع 401
     await act(async () => { await new Promise(r => setTimeout(r, 20)); });
-    expect(button('خروج')).toBeDefined(); // متسجلش خروج
+    expect(button('تسجيل الخروج')).toBeDefined(); // متسجلش خروج
     expect(meCalls).toBeGreaterThanOrEqual(2); // اتعمل إعادة فحص فعلية
   });
   it('session expiry (401 on the session check) logs out AND wipes local drafts (stricter default until the owner decides)', async () => {
@@ -102,7 +106,7 @@ describe('session survival (C5/C15)', () => {
       return response({ error: { code: 'not_found' } }, 404);
     }));
     await render(<App />);
-    await click('خروج');
+    await click('تسجيل الخروج');
     expect(host.querySelector('h1')?.textContent).toBe('سيستم وحي');
     expect(localStorage.getItem('wahy.draft.issueInvoice.u.f')).toBeNull();
   });
@@ -135,7 +139,7 @@ describe('hash routing (refresh keeps the page; Back stays in the app)', () => {
     window.history.replaceState({ who: 'fictional-user-someone-else' }, '', '#/users'); // محاكاة مدخل من جلسة مستخدم سابق
     await act(async () => { window.dispatchEvent(new PopStateEvent('popstate')); });
     expect(title()).not.toBe('المستخدمين');
-    expect(window.location.hash).toBe('#/');
+    expect(window.location.hash).toBe('#/launcher');
   });
   it('popstate to an UNTAGGED entry is the user\'s own hash navigation: follows the hash, and the entry gets tagged (C1 + D-ADD-01)', async () => {
     vi.stubGlobal('fetch', baseMocks(async () => response(fakeMe())));
@@ -175,7 +179,7 @@ describe('hash routing (refresh keeps the page; Back stays in the app)', () => {
     await act(async () => { window.history.forward(); await new Promise((r) => setTimeout(r, 20)); }); // entry1
     await act(async () => { window.history.back(); await new Promise((r) => setTimeout(r, 20)); }); // رجوع حقيقي للمدخل الأجنبي
     expect(title()).not.toBe('المستخدمين');
-    expect(window.location.hash).toBe('#/');
+    expect(window.location.hash).toBe('#/launcher');
   });
   it('a malformed hash on boot shows home, not a white screen (H2)', async () => {
     window.history.replaceState(null, '', '/#/families/%E0%A4%A');
@@ -194,18 +198,19 @@ describe('hash routing (refresh keeps the page; Back stays in the app)', () => {
     window.history.replaceState(null, '', '/#/not-a-page');
     vi.stubGlobal('fetch', baseMocks(async () => response(fakeMe())));
     await render(<App />);
-    expect(title()).toBe('الرئيسية');
+    expect(host.querySelector('.launcher-title')?.textContent).toBe('أكاديمية وحي');
   });
   it('navigation writes the hash and popstate restores the previous page (Back never reaches login)', async () => {
     window.history.replaceState(null, '', '/');
     vi.stubGlobal('fetch', baseMocks(async () => response(fakeMe())));
     await render(<App />);
-    expect(title()).toBe('الرئيسية');
+    expect(host.querySelector('.launcher-title')?.textContent).toBe('أكاديمية وحي');
     await click('المستخدمين');
     expect(title()).toBe('المستخدمين');
     expect(window.location.hash).toBe('#/users');
     await act(async () => { window.history.back(); await new Promise(r => setTimeout(r, 20)); });
-    expect(title()).toBe('الرئيسية'); // Back رجع للرئيسية جوه التطبيق
+    // كروت الأقسام بقت روابط <a> (تصميم أحمد)، فـBack بيرجع لآخر صفحة جوه التطبيق مش للأقسام بالضرورة
+    expect(host.querySelector('.launcher-title, .topbar-title strong')).toBeTruthy();
     expect(host.querySelector('h1')?.textContent).not.toBe('سيستم وحي');
   });
 });

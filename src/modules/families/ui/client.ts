@@ -22,6 +22,13 @@ export const FAMILY_CATALOGS = ['stages','sources','qualification_questions','ob
 export type FamilyLabels = Record<(typeof FAMILY_CATALOGS)[number], Label[]>;
 export const readFamilies = (me: Me) => !!permissionScope(me, 'families.read');
 export const seePhones = (me: Me) => readFamilies(me) && !!permissionScope(me, 'families.phones.read');
+/** الفتح اللوحدي لما نتيجة البحث تبقى واحدة: بالاسم الكامل أو الرقم الكامل بس (QA 5 ديسمبر: كتابة «QA-M» كانت بتفتح أسرة). */
+export function autoOpenMatch(row: Pick<FamilySummary,'parent_name'|'matched_child'|'primary_phone'>, name: string, phone: string): boolean {
+  const typed = name.trim().toLowerCase();
+  if (typed) return [row.parent_name, row.matched_child].some(v => typeof v === 'string' && v.trim().toLowerCase() === typed);
+  const digits = phone.replace(/\D/g, '');
+  return digits.length >= 8 && (row.primary_phone ?? '').replace(/\D/g, '').endsWith(digits);
+}
 export const inFamilyScope = (me: Me, row: Pick<FamilySummary,'assignee_id'>) => readFamilies(me) && (permissionScope(me, 'families.read') === 'all' || row.assignee_id === me.user.id);
 export const writeFamilies = (me: Me) => readFamilies(me) && !!permissionScope(me, 'families.write');
 export const editFamily = (me: Me, f: Family) => writeFamilies(me) && inFamilyScope(me,f) && !f.anonymized_at && !f.deleted_at && !f.merged_into_id && (permissionScope(me, 'families.write') === 'all' || f.assignee_id === me.user.id);

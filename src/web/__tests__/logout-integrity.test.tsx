@@ -37,8 +37,8 @@ describe('staff logout (App)', () => {
   });
   it('failed logout keeps the session on screen and marks it pending', async () => {
     await render(<App />);
-    expect(button('خروج')).toBeDefined();
-    await click('خروج');
+    expect(button('تسجيل الخروج')).toBeDefined();
+    await click('تسجيل الخروج');
     expect(host.querySelector('h1')?.textContent).not.toBe('سيستم وحي'); // لسه جوه، مش «اتسجل خروجك»
     expect(host.querySelector('[role="alert"]')).not.toBeNull(); // رسالة إن الخروج فشل
     expect(localStorage.getItem('wahy.logoutPending.staff')).not.toBeNull();
@@ -52,11 +52,11 @@ describe('staff logout (App)', () => {
     await click('البقاء مسجلًا');
     expect(localStorage.getItem('wahy.logoutPending.staff')).toBeNull(); // النية اتلغت
     expect(fetchMock.mock.calls.some((c) => c[0] === '/api/auth/me')).toBe(true); // الجلسة اتحمّلت من الأول
-    expect(button('خروج')).toBeDefined(); // رجع لشاشة السيستم
+    expect(button('تسجيل الخروج')).toBeDefined(); // رجع لشاشة السيستم
   });
   it('double click sends one logout request', async () => {
     await render(<App />);
-    const b = button('خروج')!;
+    const b = button('تسجيل الخروج')!;
     await act(async () => { b.click(); b.click(); });
     expect(logouts).toBe(1);
   });
@@ -70,14 +70,14 @@ describe('staff logout (App)', () => {
 });
 
 describe('family portal (PublicPages)', () => {
-  let fetchMock: ReturnType<typeof vi.fn>, meCalls: number, verifyStatus: number, logoutStatus: number;
+  let fetchMock: ReturnType<typeof vi.fn>, meCalls: number, verifyStatus: number, logoutStatus: number, meStatus: number;
   beforeEach(() => {
     localStorage.setItem('wahy_portal_lang', 'ar'); // these flows assert the Arabic strings; English is the default and is covered in portal-arabic.test.tsx
-    meCalls = 0; verifyStatus = 200; logoutStatus = 200;
+    meCalls = 0; verifyStatus = 200; logoutStatus = 200; meStatus = 200;
     fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === '/api/portal/verify') return response(verifyStatus === 200 ? { ok: true } : { error: { code: 'unauthorized' } }, verifyStatus);
       if (url === '/api/portal/logout') return response({ ok: true }, logoutStatus);
-      if (url === '/api/portal/me') { meCalls++; return response(meView); }
+      if (url === '/api/portal/me') { meCalls++; return meStatus === 200 ? response(meView) : response({ error: { code: 'unauthorized' } }, meStatus); }
       if (url === '/api/portal/login') return response({ ok: true });
       return response({ error: { code: 'not_found' } }, 404);
     });
@@ -129,12 +129,79 @@ describe('family portal (PublicPages)', () => {
     expect(host.textContent).toContain('مقدرناش نسجّل خروجك'); // شاشة إعادة المحاولة مش loading للأبد
     expect(meCalls).toBe(0);
   });
-  it('a failed link verify never loads /portal/me (no previous family data)', async () => {
-    window.history.replaceState(null, '', '/portal?t=fake-link-token');
-    verifyStatus = 401;
+  // QA 4 Dec 2026: إيميل زي «abc» كان بيرجّع صفحة خطأ عامة والفورم بتختفي — لازم رسالة تحت الخانة والفورم تفضل.
+  it('an invalid email shows an inline error and keeps the form (no request, value kept)', async () => {
+    window.history.replaceState(null, '', '/portal');
+    meStatus = 401; // مفيش جلسة ← شاشة الدخول
     await render(<Portal />);
-    expect(meCalls).toBe(0);
+    const input = host.querySelector('input[type="email"]') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, 'abc');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('ابعتلي رابط');
+    expect(fetchMock.mock.calls.some((c) => c[0] === '/api/portal/login')).toBe(false); // مفيش طلب أصلًا
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain('name@example.com');
+    const after = host.querySelector('input[type="email"]') as HTMLInputElement;
+    expect(after).not.toBeNull(); // الفورم لسه موجودة
+    expect(after.value).toBe('abc'); // والقيمة اللي كتبها فاضلة
+  });
+
+  // QA 4 Dec 2026 (أحمد: لينك جديد طلع «not valid»): التحميل مبيكمّلش الرابط — الضغط بس هو اللي بيكمّله.
+  it('opening a link does not consume it; the button consumes it and a rejection shows the error', async () => {
+    window.history.replaceState(null, '', '/portal#t=fake-link-token');
+    verifyStatus = 401; meStatus = 401;
+    await render(<Portal />);
+    expect(fetchMock.mock.calls.some((c) => c[0] === '/api/portal/verify')).toBe(false); // مفيش استهلاك عند التحميل
+    await click('افتح صفحة الأسرة');
+    expect(fetchMock.mock.calls.filter((c) => c[0] === '/api/portal/verify')).toHaveLength(1);
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     expect(host.textContent).not.toContain('السلام عليكم');
+    expect(fetchMock.mock.calls.some((c) => c[0] === '/api/portal/logout')).toBe(false);
+  });
+
+  // QA 4 Dec 2026 (أحمد): 429/5xx مش «الرابط منتهي» — مشكلة مؤقتة وزرار «جرّب تاني» بيكمّل بنفس التوكن.
+  it('a 429 on open is a temporary problem and retry keeps the same link', async () => {
+    window.history.replaceState(null, '', '/portal#t=temp-token');
+    vi.stubGlobal('fetch', fetchMock = vi.fn(async (url: string) => {
+      if (url === '/api/portal/verify') return response({ error: { code: 'rate_limited', reason: 'too_many_attempts' } }, 429);
+      if (url === '/api/portal/me') return response({ error: { code: 'unauthorized' } }, 401);
+      return response({ error: { code: 'not_found' } }, 404);
+    }));
+    await render(<Portal />);
+    await click('افتح صفحة الأسرة');
+    expect(host.textContent).toContain('محاولات كتير');
+    expect(host.textContent).not.toContain('خلصت مدته');
+    await click('جرّب تاني');
+    const calls = fetchMock.mock.calls.filter((c) => c[0] === '/api/portal/verify');
+    expect(calls).toHaveLength(2);
+    expect(JSON.parse(String(calls[1]![1]!.body)).t).toBe('temp-token'); // نفس التوكن، مش رابط ضاع
+  });
+
+  // QA 4 Dec 2026: التوكن بيتخزن في sessionStorage لحد ما الفتح ينجح، و?t= بيتنقل لـ#t= والعنوان بيتنضّف.
+  it('a reload keeps the link until it is opened, and ?t= moves out of the query string', async () => {
+    window.history.replaceState(null, '', '/portal?t=kept-token');
+    meStatus = 401;
+    await render(<Portal />);
+    expect(window.location.search).toBe(''); // ?t= اتشال من العنوان
+    expect(sessionStorage.getItem('wahy_portal_token')).toBe('kept-token');
+    await act(async () => root.unmount());
+    window.history.replaceState(null, '', '/portal'); // إعادة تحميل: العنوان بقى نضيف
+    root = createRoot(host);
+    await render(<Portal />);
+    await click('افتح صفحة الأسرة');
+    const calls = fetchMock.mock.calls.filter((c) => c[0] === '/api/portal/verify');
+    expect(JSON.parse(String(calls.at(-1)![1]!.body)).t).toBe('kept-token');
+  });
+
+  // ومع جلسة سارية، الصفحة بتفتح على بيانات صاحب الجلسة من غير ما تلمس الرابط خالص.
+  it('a live session opens straight away and never consumes the link', async () => {
+    window.history.replaceState(null, '', '/portal#t=fake-link-token');
+    verifyStatus = 401; meStatus = 200;
+    await render(<Portal />);
+    expect(host.textContent).toContain('السلام عليكم يا Amina');
+    expect(fetchMock.mock.calls.some((c) => c[0] === '/api/portal/verify')).toBe(false);
   });
 });

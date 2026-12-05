@@ -83,8 +83,9 @@ describe('POST /billing/invoices/:id/return-to-draft', () => {
     const res = await ret(draft, 'owner', { reason: REASON });
     expect(res.status).toBe(409);
     const msg = ((await res.json()) as { error: { message: string } }).error.message;
-    expect(msg).toBe(REASON_TEXT.invalid_state); // نص السبب العربي من المصدر الواحد
-    expect(msg).toContain('حمّل الصفحة');
+    // الرسالة المفصّلة بتغلب نص القاموس العام (app.ts): الموظف يشوف إنها مسودة والإصلاح إيه
+    expect(msg).toBe('الفاتورة دي لسه مسودة، ما اتصدرتش أصلًا — عدّلها من شاشة الإصدار على طول، مفيش حاجة تترجّع.');
+    expect(msg).not.toBe(REASON_TEXT.invalid_state);
   });
   it('an anonymized family gets the Arabic anonymized message instead of the generic unavailable one', async () => {
     const { f, invoice_id } = await confirmedInvoice();

@@ -6,18 +6,18 @@ import { Money, Pager, Result, Table } from './parts';
 import { DisabledReason, reasonAttrs } from '../../../web/disabled-reason';
 import { canChangePeriodLock, canReadLedgerReports, changeLock, loadChecklist, loadJournal, loadReport, type Checklist, type Cur, type ReportKind, type ReportRow } from './ledger-reports-client';
 
-export const REPORT_LABELS: Record<ReportKind, string> = { trial_balance: 'ميزان المراجعة', income_statement: 'قائمة الدخل', cash_movements: 'حركة النقدية', balances: 'الأرصدة' };
+export const REPORT_LABELS: Record<ReportKind, string> = { trial_balance: 'ميزان المراجعة', income_statement: 'الأرباح والخسائر', cash_movements: 'حركة النقدية', balances: 'الأرصدة' };
 const SOURCES: Record<string, string> = { invoice: 'فواتير', payment: 'دفعات', refund: 'مرتجعات', credit_note: 'إشعارات دائنة', credit_application: 'استخدام رصيد', payment_reversal: 'عكس دفعة', expense: 'مصروفات', expense_payment: 'سداد مصروفات', payroll_accrual: 'استحقاق مدرسين', payroll_payment: 'صرف مرتبات', ad_spend: 'صرف إعلاني' };
 const srcName = (s: string) => SOURCES[s] ?? 'مصدر آخر';
 // الأسماء من الداتا بس (ledger_accounts.label)؛ مش موجود = «غير متاح»، وممنوع الكود يظهر كبديل.
-const acctName = (acct: Record<string, string>, code: string) => acct[code] ?? 'غير متاح';
-// بند ٥: عمود رقم في ميزان المراجعة وقائمة الدخل بس.
+const acctName = (acct: Record<string, string>, code: string) => acct[code] ?? 'مش متاح';
+// بند ٥: عمود رقم في ميزان المراجعة والأرباح والخسائر بس.
 const NUM_COL: Record<string, boolean> = { trial_balance: true, income_statement: true, cash_movements: true, balances: true };
 // الرقم والاسم من صف التقرير نفسه (مسار التقارير المحمي) — مش من كتالوج الحسابات المخصص للمالك.
 // الاسم مرة واحدة: لو اسم الفئة نفس اسم الحساب منعرضهوش مرتين (قرار أحمد، بند ٤).
 const name = (r: ReportRow) => {
   if (r.source_type && !r.account_code) return srcName(r.source_type);
-  const account = r.account_label && r.account_label.trim() ? r.account_label : r.account_code ? 'غير متاح' : '';
+  const account = r.account_label && r.account_label.trim() ? r.account_label : r.account_code ? 'مش متاح' : '';
   const category = r.category_label ?? '';
   const shown = category && category !== account ? account + ' / ' + category : account;
   return shown + (r.source_type ? ' (' + srcName(r.source_type) + ')' : '');
@@ -29,7 +29,7 @@ const prevMonth = () => { const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d
 export function LedgerReports({ me }: { me: Me }) {
   if (!canReadLedgerReports(me)) return <p role="alert">الصفحة مش متاحة لحسابك.</p>;
   return <section className="billing-screen">
-    <div className="screen-heading"><div><h2>تقارير الحسابات وإقفال الشهر</h2><p className="billing-intro">كل الأرقام من دفتر الحسابات المرحَّل بس. الدولار والجنيه منفصلين ومبيجمعوش مع بعض. الإيراد في قائمة الدخل بتاريخ إصدار الفاتورة، مش بتاريخ الدفع.</p></div></div>
+    <div className="screen-heading"><div><h2>تقارير الحسابات وإقفال الشهر</h2><p className="billing-intro">كل الأرقام من دفتر الحسابات المرحَّل بس. الدولار والجنيه منفصلين ومبيجمعوش مع بعض. الإيراد في الأرباح والخسائر بتاريخ إصدار الفاتورة، مش بتاريخ الدفع.</p></div></div>
     <Reports me={me} />
     <PeriodClose me={me} />
   </section>;
@@ -40,7 +40,11 @@ function Reports({ me }: { me: Me }) {
   const [cursors, setCursors] = useState<string[]>([]), [open, setOpen] = useState<string | null>(null), [journal, setJournal] = useState<string | null>(null);
   const after = cursors.length ? cursors[cursors.length - 1]! : null, valid = /^\d{4}-\d{2}-\d{2}$/.test(end) && (kind === 'balances' || /^\d{4}-\d{2}-\d{2}$/.test(start) && start <= end);
   const { resource, reload } = useResource(valid ? ['ledger-report', me.user.id, kind, currency, kind === 'balances' ? '' : start, end, after ?? ''].join(':') : null, (s) => loadReport(me, { kind, currency, start: kind === 'balances' ? null : start, end, after }, s));
-  const accts = useResource('ledger-account-names', (s) => api<{ accounts: { code: string; label: string; number?: string | null }[] }>('GET', '/billing/ledger/accounts', undefined, s).then((d) => (d && Array.isArray(d.accounts) ? d.accounts : [])).catch(() => [] as { code: string; label: string; number?: string | null }[]));
+  // QA 4 Dec 2026 (جولة تانية): كتالوج الحسابات ده للمالك بس — الأدمن بياخد 403 «ledger administration required»،
+  // وكان التحذير بيظهر كأن الأسماء فشلت وهي أصلاً جاية من صفوف التقرير نفسها. فمش بنطلبه غير للمالك،
+  // والتحذير بقى للحالات اللي بيفشل فيها الطلب فعلاً (5xx/شبكة).
+  const canLoadCatalog = me.user.role === 'owner';
+  const accts = useResource(canLoadCatalog ? 'ledger-account-names' : null, (s) => api<{ accounts: { code: string; label: string; number?: string | null }[] }>('GET', '/billing/ledger/accounts', undefined, s).then((d) => (d && Array.isArray(d.accounts) ? d.accounts : [])));
   // عمود «البند» اسم بس، والرقم في عموده (ملاحظة الـQA).
   const acctNames: Record<string, string> = {};
   const acctNums: Record<string, string> = {};
@@ -55,8 +59,9 @@ function Reports({ me }: { me: Me }) {
       <label>{kind === 'balances' ? 'الرصيد لحد' : 'إلى'}<input type="date" dir="ltr" value={end} onChange={(e) => { setEnd(e.target.value); reset(); }} /></label>
     </div>
     {!valid && <p role="alert" className="billing-notice">اختار تواريخ صحيحة (البداية قبل النهاية).</p>}
+    {accts.resource.status === 'error' && <p role="alert" className="billing-notice" data-account-names-error>تعذّر تحميل أسماء الحسابات، فبعض البنود هتظهر بالكود أو من غير اسم. <button type="button" className="link" onClick={accts.reload}>إعادة المحاولة</button></p>}
     {valid && <Result resource={resource} reload={reload}>{(r) => <>
-      <p className="hint">{r.row_count.toLocaleString('en-US')} صف من {r.line_count.toLocaleString('en-US')} سطر. {kind === 'balances' ? 'الرصيد تراكمي لحد التاريخ ده.' : ''}</p>
+      <p className="hint">{r.row_count.toLocaleString('en-US')} حسابًا محاسبيًا · {r.line_count.toLocaleString('en-US')} سطر قيد. {kind === 'balances' ? 'الرصيد تراكمي لحد التاريخ ده.' : ''}</p>
       {r.rows.length === 0 ? <p className="billing-notice" role="status">مفيش حركة مرحَّلة في الفترة دي.</p> : <Table label={REPORT_LABELS[kind]}>
         <thead><tr>{NUM_COL[kind] && <th scope="col">الرقم</th>}<th scope="col">البند</th>{kind === 'trial_balance' && <><th scope="col">مدين</th><th scope="col">دائن</th></>}{kind === 'income_statement' && <><th scope="col">إيراد</th><th scope="col">مصروف</th></>}{kind === 'cash_movements' && <><th scope="col">داخل</th><th scope="col">خارج</th><th scope="col">الصافي</th></>}{kind === 'balances' && <th scope="col">الرصيد</th>}<th scope="col">الأسطر</th></tr></thead>
         <tbody>{r.rows.map((x) => <RowView key={x.key} kind={kind} cur={currency} row={x} open={open === x.key} onToggle={() => setOpen(open === x.key ? null : x.key)} onJournal={setJournal} acct={acctNames} />)}</tbody>
@@ -71,7 +76,7 @@ function Reports({ me }: { me: Me }) {
 }
 function RowView({ kind, cur, row, open, onToggle, onJournal, acct }: { kind: ReportKind; cur: Cur; row: ReportRow; open: boolean; onToggle: () => void; onJournal: (id: string) => void; acct: Record<string, string> }) {
   return <><tr>
-    {NUM_COL[kind] && <td dir="ltr">{row.account_number ?? 'غير متاح'}</td>}<th scope="row">{name(row)}</th>
+    {NUM_COL[kind] && <td dir="ltr">{row.account_number ?? 'مش متاح'}</td>}<th scope="row">{name(row)}</th>
     {kind === 'trial_balance' && <><td><Money amount={row.debit} currency={cur} /></td><td><Money amount={row.credit} currency={cur} /></td></>}
     {kind === 'income_statement' && <><td><Money amount={row.revenue} currency={cur} /></td><td><Money amount={row.expense} currency={cur} /></td></>}
     {kind === 'cash_movements' && <><td><Money amount={row.cash_in} currency={cur} /></td><td><Money amount={row.cash_out} currency={cur} /></td><td><Money amount={row.cash_net} currency={cur} /></td></>}

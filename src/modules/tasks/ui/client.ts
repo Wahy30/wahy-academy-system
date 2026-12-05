@@ -46,7 +46,7 @@ function visible(me:Me,row:TaskView):boolean{
   if(me.user.role==='coordinator')return row.scope==='family'||row.scope==='teacher';
   return me.user.role==='owner'||me.user.role==='admin';
 }
-export const taskLabel=(row:TaskView)=>knownType(row.type_key)?TASK_TYPE_LABELS[row.type_key]:'مهمة غير مصنفة';
+export const taskLabel=(row:TaskView)=>knownType(row.type_key)?TASK_TYPE_LABELS[row.type_key]:'مهمة مش مصنفة';
 export function canChangeTask(me:Me,row:TaskView):boolean{
   return canWriteTasks(me)&&visible(me,row)&&row.status==='open'&&isUlid(row.id)&&validVersion(row.version)&&knownType(row.type_key);
 }

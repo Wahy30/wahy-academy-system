@@ -11,13 +11,14 @@ import { randomToken, sha256Hex } from '../../shared/crypto';
 import { ulid } from '../../shared/ulid';
 import { auditStatement } from '../../worker/tx';
 import { EMAIL_RE, GmailError } from '../../integrations/gmail';
-import { signLink, verifyLink } from '../../worker/signed-links';
+import { signLink, signedLinkGuard, verifyLink } from '../../worker/signed-links';
 import { systemAlertStatements } from '../../worker/alerts';
 import { cairoToday } from '../../shared/time';
 import { FAMILY_AND_MERGED_SQL } from '../families/queries';
 import { invoiceRows } from '../billing/queries';
 import { gmailSender, readTemplate, render, siteOrigin } from '../email/queries';
 import { readAcademyProfile } from '../core/academy-profile';
+import { RATE_LIMIT, portalVerifyIpKey } from '../core/auth';
 
 export const PORTAL_SEND_JOB = 'portal.sendLogin';
 export const LOGIN_TTL_MS = 30 * 60_000;
@@ -48,13 +49,13 @@ function readCookie(req: Request): string | null {
 const cookie = (token: string, ms: number) => `${PORTAL_COOKIE}=${token}; Path=/; Max-Age=${Math.floor(ms / 1000)}; HttpOnly; Secure; SameSite=Lax`;
 const clearCookie = () => `${PORTAL_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
 
-interface SessionRow { id: string; family_id: string; expires_at: string; updated_at: string; created_by: string }
+interface SessionRow { id: string; family_id: string; expires_at: string; updated_at: string; created_by: string; login_id: string | null }
 /** الجلسة السارية لكارت لسه شغال (مش متدمج ولا متمسح ولا متخفي)، أو null. */
 async function currentSession(c: C, now: Date): Promise<SessionRow | null> {
   const token = readCookie(c.req.raw);
   if (!token || token.length > 100) return null;
   return c.env.DB.prepare(
-    `SELECT s.id, s.family_id, s.expires_at, s.updated_at, s.created_by FROM portal_sessions s JOIN families f ON f.id = s.family_id
+    `SELECT s.id, s.family_id, s.expires_at, s.updated_at, s.created_by, s.login_id FROM portal_sessions s JOIN families f ON f.id = s.family_id
      WHERE s.token_hash = ?1 AND s.revoked_at IS NULL AND s.deleted_at IS NULL AND s.expires_at > ?2
        AND f.merged_into_id IS NULL AND f.deleted_at IS NULL AND f.anonymized_at IS NULL
        AND s.portal_auth_version = f.portal_auth_version`,
@@ -140,24 +141,34 @@ export const requestLogin: RouteHandler = async (c) => {
   const configured = await db.prepare('SELECT value_json FROM settings WHERE key = ?1 AND deleted_at IS NULL').bind(LOGIN_MAX_SETTING).first<{ value_json: string }>();
   const configuredMax = Number(configured?.value_json);
   const maxPerHour = Number.isInteger(configuredMax) && configuredMax > 0 ? configuredMax : LOGIN_MAX_PER_HOUR;
-  const perEmail = (await db.prepare('SELECT COUNT(*) AS n FROM portal_login_attempts WHERE email_hash = ?1 AND at > ?2').bind(emailHash, windowStart).first<{ n: number }>())?.n ?? 0;
-  const perIp = (await db.prepare('SELECT COUNT(*) AS n FROM portal_login_attempts WHERE ip = ?1 AND at > ?2').bind(ip, windowStart).first<{ n: number }>())?.n ?? 0;
+  // QA 4 Dec 2026: المحاولة المحجوبة كانت بتتسجل في نفس الجدول، فكل ضغطة على الزرار بتزوّد العدّاد
+  // وبتخلّي الحجب يستمر للأبد. العدّاد بقى بيستثني outcome='limited'، فالمحاولة المحجوبة بتتسجل للمراجعة بس ومبتطوّلش الحجب.
+  const COUNTED = "outcome <> 'limited'";
+  const perEmail = (await db.prepare(`SELECT COUNT(*) AS n, MIN(at) AS oldest FROM portal_login_attempts WHERE email_hash = ?1 AND at > ?2 AND ${COUNTED}`).bind(emailHash, windowStart).first<{ n: number; oldest: string | null }>()) ?? { n: 0, oldest: null };
+  // حد الـIP أعلى من حد الإيميل عشان أسرة واحدة تحاول متقفلش كل الناس اللي ورا نفس عنوان الشبكة (موبايل/مكتب).
+  const ipLimit = maxPerHour * 3;
+  const perIp = (await db.prepare(`SELECT COUNT(*) AS n, MIN(at) AS oldest FROM portal_login_attempts WHERE ip = ?1 AND at > ?2 AND ${COUNTED}`).bind(ip, windowStart).first<{ n: number; oldest: string | null }>()) ?? { n: 0, oldest: null };
   const infra = tx as unknown as { addInfra: (...stmts: D1PreparedStatement[]) => void };
   const record = (outcome: 'sent' | 'unregistered' | 'cooldown' | 'limited') => {
     infra.addInfra(db.prepare('INSERT INTO portal_login_attempts (id, email_hash, ip, outcome, at, created_at, created_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)').bind(ulid(), emailHash, ip, outcome, at, at, 'portal'));
   };
-  if (perEmail >= maxPerHour || (ip !== 'unknown' && perIp >= maxPerHour)) {
+  // تنبيه الإغراق بيتحسب على حد الإيميل الأصلي (مش الحد الأعلى للحجب) عشان يفضل يمسك عنوان بيجرّب إيميلات كتير،
+  // وبيتسجل مرة واحدة في اليوم. مش مربوط بإن الطلب ده اتحجب، عشان رفع حد الحجب على الـIP ميسكّتش التنبيه.
+  if (ip !== 'unknown' && perIp.n >= maxPerHour) {
+    infra.addInfra(...systemAlertStatements(db, {
+      dedupeKey: 'portal_login_flood:' + cairoToday(now),
+      title: 'بوابة الأهل: محاولات طلب رابط دخول كتيرة من عنوان واحد (الحد لكل IP اتعدّى).',
+      now, actor: 'service:portal.login',
+    }));
+  }
+  if (perEmail.n >= maxPerHour || (ip !== 'unknown' && perIp.n >= ipLimit)) {
     record('limited');
-    if (ip !== 'unknown' && perIp >= maxPerHour) {
-      // عنوان واحد بيجرّب إيميلات كتير ← سطر واحد في اليوم لسجل المراجعة (مفيش إيميل خام).
-      infra.addInfra(...systemAlertStatements(db, {
-        dedupeKey: 'portal_login_flood:' + cairoToday(now),
-        title: 'بوابة الأهل: محاولات طلب رابط دخول كتيرة من عنوان واحد (الحد لكل IP اتعدّى).',
-        now, actor: 'service:portal.login',
-      }));
-    }
+    // retry_after حقيقي: من أقدم محاولة محسوبة جوه النافذة، مش رقم ثابت.
+    const oldest = [perEmail.n >= maxPerHour ? perEmail.oldest : null, ip !== 'unknown' && perIp.n >= ipLimit ? perIp.oldest : null]
+      .filter((x): x is string => typeof x === 'string').sort()[0];
+    const retryAfter = oldest ? Math.max(1, Math.ceil((Date.parse(oldest) + 3_600_000 - now.getTime()) / 1000)) : Math.ceil(3_600_000 / 1000);
     await tx.commit();
-    return c.json({ status: 'limited', retry_after_seconds: 900 }, 429);
+    return c.json({ status: 'limited', retry_after_seconds: retryAfter }, 429);
   }
   // كارت واحد بس (لو الإيميل على أكتر من كارت شغال ← مبنبعتش، والإدارة تدمج الأول).
   const fams = (await db.prepare('SELECT id, portal_auth_version FROM families WHERE lower(trim(email)) = ?1 AND merged_into_id IS NULL AND deleted_at IS NULL AND anonymized_at IS NULL LIMIT 2').bind(email).all<{ id: string; portal_auth_version: number }>()).results;
@@ -183,7 +194,8 @@ export const requestLogin: RouteHandler = async (c) => {
   tx.enqueueJob(PORTAL_SEND_JOB, {});
   record('sent');
   await tx.commit();
-  return c.json({ status: 'sent' });
+  // QA 4 Dec 2026: العدّاد في الواجهة كان 60 ثانية والسيرفر 120 — الرقم بقى جاي من السيرفر في الحالتين.
+  return c.json({ status: 'sent', retry_after_seconds: Math.ceil(LOGIN_COOLDOWN_MS / 1000) });
 };
 
 /** النسختين في نفس الرسالة (0150): الإنجليزي الأول افتراضيًا، والأسرة اللي لغتها عربي بتاخد العربي الأول. */
@@ -218,10 +230,14 @@ export async function runSendLogin(_job: JobRecord, ctx: HandlerCtx): Promise<Jo
     // قراءة أخيرة للصف نفسه قبل نداء المزوّد: لو اتلغى، أو نسخته اتغيرت، أو فيه حدث تغيير إيميل لسه ما اتعالجش (نسخة الدخول بتتزوّد في معالجته) ← مفيش إرسال.
     const still = await db.prepare("SELECT 1 AS ok FROM portal_logins l JOIN families f ON f.id = l.family_id WHERE l.id = ?1 AND l.status = 'queued' AND l.sent_at IS NULL AND l.deleted_at IS NULL AND l.portal_auth_version = f.portal_auth_version AND lower(trim(f.email)) = ?2 AND f.contact_opt_out = 0 AND NOT EXISTS (SELECT 1 FROM events e WHERE e.name = 'family.updated' AND json_extract(e.payload_json, '$.familyId') = l.family_id AND e.at >= l.created_at AND e.payload_json LIKE '%\"email\"%')").bind(r.id, to).first<{ ok: number }>();
     if (!still) { mark(r.id, 'expired', null); continue; }
-    const vars = { parent_first_name: (f.parent_name ?? '').trim().split(/\s+/)[0]?.slice(0, 40) || 'there', link: origin + '/portal?t=' + token };
+    const vars = { parent_first_name: (f.parent_name ?? '').trim().split(/\s+/)[0]?.slice(0, 40) || 'there', link: origin + '/portal#t=' + token };
     try {
       await sender.client.send({ fromAddress: sender.fromAddress, fromName: sender.fromName, to, subject: render(tpl.subject, vars), text: render(orderedBody(tpl.body, f.language ?? null), vars) });
       mark(r.id, 'sent', null);
+      // QA 4 Dec 2026: لما ينزل رابط جديد للأسرة، القديم بيتقفل بحالة مستقلة (expired + سبب superseded في الرد)
+      // عشان الرسالة تقول «اتبعتلك رابط أحدث» بدل «اتفتح قبل كده».
+      tx.run("UPDATE portal_logins SET status = 'expired', updated_at = ?2 WHERE family_id = ?1 AND status = 'sent' AND id <> ?3", [r.family_id, at, r.id],
+        { entity: 'portal_logins', entityId: r.family_id, action: 'supersede', after: { newer: r.id } });
     } catch (e) {
       mark(r.id, 'failed', e instanceof GmailError && e.code === 'recipient_not_allowed' ? 'staging_recipient_not_allowed' : e instanceof GmailError ? e.code.slice(0, 120) : 'send_failed');
     }
@@ -230,28 +246,88 @@ export async function runSendLogin(_job: JobRecord, ctx: HandlerCtx): Promise<Jo
 }
 
 // ===== فتح اللينك ← جلسة =====
+/**
+ * guard مسار فتح الرابط (مراجعة 4 Dec 2026، نقطة ٣): الحد قبل فحص التوقيع، وعدّ ذري في جملة واحدة.
+ * كل محاولة (سليمة أو بايظة) بتزيد العدّاد بمفتاح لوحده `portal-verify-ip:` — فمحاولات التوكنات العشوائية
+ * بتتحسب، والطلبات المتوازية مش بتتخطى الحد (upsert واحد بيرجّع العدّاد الجديد).
+ * الحد أعلى من حد الدخول (٤×) لأن فتح رابط عادي مش محاولة تخمين.
+ */
+const VERIFY_MAX_ATTEMPTS = RATE_LIMIT.maxFails * 4;
+export const portalVerifyGuard: RouteGuard = async (c) => {
+  const now = new Date(), at = now.toISOString();
+  const row = await c.env.DB.prepare(
+    `INSERT INTO login_attempts (id, key_hash, fail_count, first_fail_at, locked_until, created_at, created_by, updated_at)
+     VALUES (?1, ?2, 1, ?3, NULL, ?3, 'portal', ?3)
+     ON CONFLICT (key_hash) DO UPDATE SET
+       fail_count   = CASE WHEN first_fail_at <= ?4 THEN 1 ELSE fail_count + 1 END,
+       first_fail_at = CASE WHEN first_fail_at <= ?4 THEN ?3 ELSE first_fail_at END,
+       locked_until = CASE WHEN first_fail_at > ?4 AND fail_count + 1 > ?5 THEN ?6 ELSE locked_until END,
+       updated_at   = ?3
+     RETURNING fail_count, locked_until`,
+  ).bind(ulid(), await portalVerifyIpKey(c.req.raw), at, new Date(now.getTime() - RATE_LIMIT.windowMs).toISOString(), VERIFY_MAX_ATTEMPTS, new Date(now.getTime() + RATE_LIMIT.lockMs).toISOString())
+    .first<{ fail_count: number; locked_until: string | null }>();
+  if (row?.locked_until && Date.parse(row.locked_until) > now.getTime()) {
+    const retryAfter = Math.max(1, Math.ceil((Date.parse(row.locked_until) - now.getTime()) / 1000));
+    throw new ApiError('rate_limited', `too many attempts, try again in ${retryAfter}s`, 'too_many_attempts');
+  }
+  await signedLinkGuard(c); // التوقيع بعد ما المحاولة اتعدّت
+};
+
 export const verifyLogin: RouteHandler = async (c) => {
   await requireEnabled(c);
   const b = await readJsonObject(c.req.raw);
   if (Object.keys(b).some((k) => k !== 't')) throw new ApiError('validation', 'unexpected fields');
+  // تشخيص 4 Dec 2026: كل محاولة فتح بتتسجل (توكن مختصر، IP، UA، النتيجة) عشان نعرف مين استهلك اللينك.
+  const trace = (result: string) => console.log(JSON.stringify({ evt: 'portal.verify', tok: typeof b.t === 'string' ? b.t.slice(0, 8) : null, ip: c.req.header('CF-Connecting-IP') ?? 'unknown', ua: (c.req.header('User-Agent') ?? '').slice(0, 120), result, at: new Date().toISOString() }));
   const loginId = await verifyLink(c.env, 'portal_login', b.t);
-  if (!loginId) throw new ApiError('unauthorized', 'this link is not valid');
+  if (!loginId) { trace('bad_signature'); throw new ApiError('unauthorized', 'this link is not valid', 'link_invalid'); }
   const now = new Date(), at = now.toISOString(), db = c.env.DB, tx = c.var.tx;
+  // مراجعة 4 Dec 2026 (3/3 NO GO على سماحية إعادة الفتح): الرابط المستعمل مبيعمّلش جلسة جديدة لمجرد إن معاه الرابط.
+  // المتصفح اللي معاه كوكي سارية بيكمّل من غير verify أصلًا (الكلاينت بيجرّب /portal/me الأول).
   const l = await db.prepare(
     `SELECT l.id, l.family_id, l.updated_at, f.portal_auth_version FROM portal_logins l JOIN families f ON f.id = l.family_id
-     WHERE l.id = ?1 AND l.status = 'sent' AND l.expires_at > ?2 AND f.merged_into_id IS NULL AND f.deleted_at IS NULL AND f.anonymized_at IS NULL
+     WHERE l.id = ?1 AND l.status = 'sent' AND l.expires_at > ?2 AND l.deleted_at IS NULL
+       AND f.merged_into_id IS NULL AND f.deleted_at IS NULL AND f.anonymized_at IS NULL
        AND l.portal_auth_version = f.portal_auth_version`,
   ).bind(loginId, at).first<{ id: string; family_id: string; updated_at: string; portal_auth_version: number }>();
-  if (!l) throw new ApiError('unauthorized', 'this link was used or expired — ask for a new one');
+  if (!l) {
+    // مراجعة 4 Dec 2026 (نقطة ١): «كوكي سارية من نفس الرابط» بتتحقق هنا على السيرفر — لازم الجلسة تكون
+    // اتعملت من نفس الرابط ده بالظبط (login_id)، مش أي جلسة شغالة. جلسة أسرة تانية مع رابط أسرة تانية = رفض.
+    const s = await currentSession(c, now);
+    if (s && s.login_id === loginId) { trace('same_link_session'); return c.json({ ok: true }); }
+    // QA 4 Dec 2026 (أحمد: كل فشل بيطلع «الرابط منتهي»): السبب بيتقال صريح — مستعمل / منتهي / مش موجود.
+    const raw = await db.prepare(`SELECT status, expires_at, deleted_at FROM portal_logins WHERE id = ?1`).bind(loginId)
+      .first<{ status: string; expires_at: string; deleted_at: string | null }>();
+    if (!raw || raw.deleted_at) { trace('not_found'); throw new ApiError('unauthorized', 'this link is not valid', 'link_invalid'); }
+    if (raw.status !== 'sent') {
+      // رابط أقدم اتقفل بسبب رابط أحدث ← رسالة مختلفة عن «اتفتح قبل كده».
+      const newer = await db.prepare(`SELECT 1 AS x FROM portal_logins WHERE family_id = (SELECT family_id FROM portal_logins WHERE id = ?1) AND created_at > (SELECT created_at FROM portal_logins WHERE id = ?1) AND status IN ('sent','queued') AND deleted_at IS NULL LIMIT 1`).bind(loginId).first<{ x: number }>();
+      if (newer) { trace('superseded'); throw new ApiError('unauthorized', 'a newer link was sent — use the latest email', 'link_superseded'); }
+      trace('used');
+      throw new ApiError('unauthorized', 'this link was already used — ask for a new one', 'link_used');
+    }
+    trace('expired');
+    throw new ApiError('unauthorized', 'this link has expired — ask for a new one', 'link_expired');
+  }
   const token = randomToken(), sid = ulid();
   // مرة واحدة بس: لو لينك اتفتح مرتين في نفس اللحظة، واحد بس بيعدي (optimistic check).
+  // استهلاك الرابط وإنشاء الجلسة في نفس المعاملة: لو الاستهلاك فشل (نقرة تانية في نفس اللحظة) مفيش جلسة بتتعمل.
   tx.expect('portal_logins', l.id, l.updated_at);
+  // نقطة ٢: الحراسة جوه المعاملة نفسها (بتتنفذ قبل الكتابة) — الحالة والانتهاء وإصدار مصادقة الأسرة.
+  // لو أي شرط اتغير بين القراءة والكتابة، الـbatch كله بيرجع، فمفيش جلسة بتتعمل من غير استهلاك الرابط.
+  tx.assert(
+    `SELECT 1 FROM portal_logins l JOIN families f ON f.id = l.family_id
+      WHERE l.id = ?1 AND l.status = 'sent' AND l.updated_at = ?2 AND l.expires_at > ?3 AND l.deleted_at IS NULL
+        AND l.portal_auth_version = f.portal_auth_version AND f.merged_into_id IS NULL AND f.deleted_at IS NULL AND f.anonymized_at IS NULL`,
+    [l.id, l.updated_at, at],
+  );
   tx.run("UPDATE portal_logins SET status = 'used', used_at = ?2, updated_at = ?2 WHERE id = ?1 AND status = 'sent' AND updated_at = ?3", [l.id, at, l.updated_at],
     { entity: 'portal_logins', entityId: l.id, action: 'use', after: { status: 'used' } });
-  tx.run('INSERT INTO portal_sessions (id, family_id, portal_auth_version, token_hash, expires_at, created_at, created_by, updated_at) VALUES (?1, ?2, ?7, ?3, ?4, ?5, ?6, ?5)',
-    [sid, l.family_id, await sha256Hex('portal:' + token), new Date(now.getTime() + SESSION_TTL_MS).toISOString(), at, tx.actor, l.portal_auth_version],
+  tx.run('INSERT INTO portal_sessions (id, family_id, portal_auth_version, token_hash, expires_at, created_at, created_by, updated_at, login_id) VALUES (?1, ?2, ?7, ?3, ?4, ?5, ?6, ?5, ?8)',
+    [sid, l.family_id, await sha256Hex('portal:' + token), new Date(now.getTime() + SESSION_TTL_MS).toISOString(), at, tx.actor, l.portal_auth_version, l.id],
     { entity: 'portal_sessions', entityId: sid, action: 'create', after: { family_id: l.family_id } });
   await tx.commit();
+  trace('consumed');
   c.header('Set-Cookie', cookie(token, SESSION_TTL_MS));
   return c.json({ ok: true });
 };

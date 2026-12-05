@@ -21,15 +21,15 @@ describe('teacher form missing fields (B8-16)',()=>{
     await act(async()=>root.render(<TeacherForm me={me} labels={labels} busy={false} onSave={d=>saved.push(d)} onCancel={()=>{}}/>));
     expect(button('حفظ الملف').disabled).toBe(false);
     await click('حفظ الملف');
-    expect(host.textContent).toContain('في خانات لازم تتملى قبل الحفظ: اسم المدرس، النوع، الحد الأسبوعي بالدقائق.');
+    expect(host.textContent).toContain('فيه خانات لازم تتملى قبل الحفظ: اسم المدرس، النوع، الحد الأسبوعي بالدقائق.');
     expect(host.textContent).toContain('اكتب اسم المدرس، 120 حرف كحد أقصى.');expect(host.textContent).toContain('اختار النوع.');expect(host.textContent).toContain('اكتب الحد الأسبوعي بالدقائق');
     expect(document.activeElement).toBe(host.querySelector('#teacher-name'));
     await set('teacher-name','مدرس تجريبي');await click('حفظ الملف');
-    expect(host.textContent).toContain('في خانات لازم تتملى قبل الحفظ: النوع، الحد الأسبوعي بالدقائق.');
+    expect(host.textContent).toContain('فيه خانات لازم تتملى قبل الحفظ: النوع، الحد الأسبوعي بالدقائق.');
     expect(host.textContent).not.toContain('اكتب اسم المدرس، 120 حرف كحد أقصى.');
     expect(document.activeElement).toBe(host.querySelector('#teacher-gender'));
     await set('teacher-gender','female');await click('حفظ الملف');
-    expect(host.textContent).toContain('في خانات لازم تتملى قبل الحفظ: الحد الأسبوعي بالدقائق.');
+    expect(host.textContent).toContain('فيه خانات لازم تتملى قبل الحفظ: الحد الأسبوعي بالدقائق.');
     expect(document.activeElement).toBe(host.querySelector('#teacher-max_weekly_minutes'));
     await set('teacher-max_weekly_minutes','600');await click('حفظ الملف');
     expect(saved).toHaveLength(1);expect(host.querySelector('.field-error')).toBeNull();

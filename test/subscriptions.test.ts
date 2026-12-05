@@ -8,6 +8,7 @@ import { hoursReport, monthlyHours } from '../src/modules/subscriptions/queries'
 import { handleScheduled, CRON_DAILY, CRON_EVERY_5_MIN } from '../src/worker/cron';
 import { runOutbox } from '../src/worker/outbox';
 import { createCard, frt, n, req, resetFamilies } from './support/families-harness';
+import { expectErrorBody } from './support/reason-body';
 
 const seedSql = () => env.TEST_STAGING_SEED.split('\n').filter((l) => !l.startsWith('--')).join('\n');
 const runSeed = () => env.DB.prepare(seedSql()).run();
@@ -490,5 +491,36 @@ describe('الصلاحيات', () => {
     expect((await req('GET', '/subscriptions', 'teacher')).json.subscriptions).toEqual([]);
     expect((await subscribe(f.childId, t, 30, [['21:00']], {}, 'sales')).status).toBe(403);
     expect((await req('GET', `/subscriptions/${s.id}`, 'sales')).status).toBe(200);
+  });
+});
+
+// E-1 (جرد رسائل الخطأ — QA 5 ديسمبر): مسارات الحجز كانت بترجّع الرسالة الإنجليزية الخام. كل سبب بقى له كود
+// ونص عربي فيه خطوة الإصلاح، والجسم بيحمل الاتنين.
+describe('E-1: أسباب الحجز بتوصل للواجهة بالكود والنص العربي', () => {
+  it('ميعاد برّا إتاحة المدرس ← 409 teacher_unavailable', async () => {
+    const t = await teacher();
+    const f = await family('+12125550991');
+    const r = await subscribe(f.childId, t, 30, [['10:00']]);
+    expect(r.status).toBe(409);
+    expectErrorBody(r.json, 'conflict', undefined, 'teacher_unavailable');
+  });
+  it('حجز تاني متعارض لنفس الطفل ← 409 child_booking_conflict', async () => {
+    const t1 = await teacher();
+    const t2 = await teacher({ confirm_duplicate: true }, 'u_teacher2');
+    const f = await family('+12125550992');
+    await subscribed(f.childId, t1, 30, [['19:00']]);
+    const r = await subscribe(f.childId, t2, 30, [['19:00']]);
+    expect(r.status).toBe(409);
+    expectErrorBody(r.json, 'conflict', undefined, 'child_booking_conflict');
+  });
+  it('أسرة غير مؤهلة ← 409 family_disqualified', async () => {
+    const t = await teacher();
+    const f = await family('+12125550993');
+    const h = await req('GET', `/pipeline/families/${f.familyId}/history`, 'admin');
+    const mv = await req('POST', `/pipeline/families/${f.familyId}/move`, 'admin', { to_stage_key: 'disqualified', reason_key: 'not_a_customer', expected_last_history_id: h.json.current.last_history_id });
+    expect(mv.status).toBe(200);
+    const r = await subscribe(f.childId, t, 30, [['19:00']]);
+    expect(r.status).toBe(409);
+    expectErrorBody(r.json, 'conflict', undefined, 'family_disqualified');
   });
 });

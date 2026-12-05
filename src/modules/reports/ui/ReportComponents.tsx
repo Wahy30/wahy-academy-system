@@ -1,5 +1,5 @@
 import { useState, type ReactNode, type FormEvent } from 'react';
-import { EmptyState, ErrorState, FilterBar, LoadingState, StatusBadge } from '../../../web/components';
+import { EmptyState, ErrorState, FilterBar, LoadingState, StatusBadge, ltrIsolate } from '../../../web/components';
 import { formatDate, todayInCairo } from '../../../web/format';
 import { addDays } from '../../../shared/time';
 import type { Resource } from '../../../web/useResource';
@@ -29,7 +29,7 @@ export function RangeFilter({range,onApply,onRefresh}:{range:{from:string;to:str
   function apply(e:FormEvent){e.preventDefault();if(!validRange(from,to)){setError(true);return;}setError(false);if(from===range.from&&to===range.to)onRefresh();else onApply({from,to});}
   return <form noValidate onSubmit={apply}><FilterBar><label>من يوم<input type="date" required value={from} onChange={e=>{setFrom(e.target.value);setError(false);}}/></label><label>إلى يوم (غير شامل)<input type="date" required value={to} onChange={e=>{setTo(e.target.value);setError(false);}}/></label><button type="submit" className="primary-action">عرض التقرير</button></FilterBar><p className="reports-note">بالتوقيت المحلي للقاهرة · الحد الأقصى 31 يوم · يوم النهاية غير محسوب.</p>{error&&<ErrorState message="الفترة لازم تكون موجبة وبحد أقصى 31 يوم."/>}</form>;
 }
-export function Period({from,to,month}:{from?:string;to?:string;month?:string}){return <p className="reports-period">{month?<>الشهر: <bdi>{month}</bdi></>:<>{formatDate(from, '') && formatDate(to, '') ? <>الفترة: {formatDate(from)} إلى {formatDate(to)} (غير شامل)</> : null}</>} <span>· توقيت القاهرة</span></p>;}
+export function Period({from,to,month}:{from?:string;to?:string;month?:string}){return <p className="reports-period">{month?<>الشهر: <bdi>{month}</bdi></>:<>{formatDate(from, '') && formatDate(to, '') ? <>الفترة: {ltrIsolate(formatDate(from))} إلى {ltrIsolate(formatDate(to))} (غير شامل)</> : null}</>} <span>· توقيت القاهرة</span></p>;}
 export function Bars({items,label,onSelect}:{items:readonly {label:string;value:Measure;tone?:string;sample?:Sample|null;note?:ReactNode}[];label:string;onSelect?:(index:number)=>void}){
   const max=Math.max(0,...items.map(i=>i.value??0));
   return <section className="reports-bars" aria-label={label}>{items.map(item=><div className="reports-bar-row" key={item.label}><div className="reports-bar-header"><span>{item.label}</span>{onSelect?<button type="button" className="link" aria-label={'فتح قايمة أسر ' + item.label} onClick={()=>onSelect(items.indexOf(item))}><NumberValue value={item.value}/></button>:<NumberValue value={item.value}/>}</div>{item.value!==null&&<div className="reports-bar-track" aria-hidden="true"><span className={item.tone??''} style={{width:(max>0?Math.min(100,Math.max(0,item.value/max*100)):0)+'%'}}/></div>}{item.sample!==undefined&&<SampleView sample={item.sample}/>}{item.note&&<p className="reports-bar-note">{item.note}</p>}</div>)}</section>;

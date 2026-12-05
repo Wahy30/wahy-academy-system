@@ -8,6 +8,9 @@ import { isIsoDate } from '../shared/time';
 import { ApiError } from '../contracts/api';
 import { findPersonalKey } from './personal-fields';
 
+/** الجداول اللي الوحدة تقدر تكتب فيها: بتاعتها + الجداول المشتركة اللي بتتكتب بدالة الوحدة المالكة (`appends`). */
+const writable = (m: Pick<ModuleDef, 'tables' | 'appends'>): string[] => [...m.tables, ...(m.appends ?? []).map((a) => a.table)].map((t) => t.toLowerCase());
+
 /**
  * استثناءات الـ audit (كتابات بنية تحتية مش «مين عدّل إيه»، فمبتسجلش audit_log):
  * - outbox: حالة الأحداث (events.status/attempts/locked_until) وعلامات event_handlers_done — الـ events نفسه هو السجل.
@@ -89,7 +92,7 @@ export class TxImpl implements Tx {
     const table = writeTarget(sql);
     if (!table) throw new TxError(`tx.run accepts a single INSERT/UPDATE/DELETE statement only: ${sql.slice(0, 60)}`);
     if ((INFRA_TABLES as readonly string[]).includes(table)) throw new TxError(`table "${table}" is infrastructure-only`);
-    if (!this.o.module.tables.map((t) => t.toLowerCase()).includes(table)) {
+    if (!writable(this.o.module).includes(table)) {
       throw new TxError(`module "${this.o.module.name}" cannot write table "${table}"`);
     }
     if (!audit || !audit.entity || !audit.entityId || !audit.action) throw new TxError('every write needs an audit entry');
@@ -132,7 +135,7 @@ export class TxImpl implements Tx {
   expect(table: string, id: string, expectedUpdatedAt: string): Tx {
     this.guard();
     const t = table.toLowerCase();
-    if (!IDENT.test(t) || !this.o.module.tables.map((x) => x.toLowerCase()).includes(t)) {
+    if (!IDENT.test(t) || !writable(this.o.module).includes(t)) {
       throw new TxError(`module "${this.o.module.name}" cannot expect on table "${table}"`);
     }
     // صف مش موجود/اتغير/اتمسح ← INSERT NULL في عمود NOT NULL ← الـ batch كله يترفض.

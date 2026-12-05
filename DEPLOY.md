@@ -1,5 +1,18 @@
 # DEPLOY — النشر (مهمة ٠)
 
+## ⚠️ قاعدة إلزامية (٥ ديسمبر ٢٠٢٦ — بعد حادثة ٠١٦٠/٠١٦١)
+**النشر مش بيشغّل ميجريشنز، والـCI مش بيلمس قاعدة البيانات.** مفيش workflow نشر في الريبو: الواجهة بتتنشر من تكامل Git على Pages، والـWorker بإيدك، والميجريشنز مسؤوليتك. CI أخضر **مش** دليل إن القاعدة متطابقة.
+
+ترتيب النشر من دلوقتي (بدون استثناء):
+1. `CLOUDFLARE_API_TOKEN=… npm run predeploy:check` — بيفشل ويسرد أي ملف في `migrations/` مش مسجل في `d1_migrations` على ستيدج.
+2. `CLOUDFLARE_API_TOKEN=… npm run db:migrate:staging` لو فيه ناقص، وبعدها أعد الفحص.
+3. انشر الواجهة والـWorker من نفس الـ SHA.
+4. فحص حي بعد النشر: `POST /api/billing/invoice-drafts` بيرجّع 201، و`GET /api/chatter/<entityType>/<id>` بيرجّع 200، و`GET /api/billing/invoices/<id>/page` فيه `invoice_date` و`posting_date`، و`/api/health` بيرجّع `build` بالـ SHA الجديد.
+
+**سبب الحادثة:** `0160_entity_chatter.sql` و`0161_invoice_date.sql` اتنشروا في الكود قبل ما يتطبقوا على D1 الستيدج، فـ`POST /api/billing/invoice-drafts` و`GET /api/chatter/...` رجعوا 500، و`/page` رجع من غير `invoice_date`. اتصلحت ٤:١٤ م بتطبيق الميجريشنز.
+
+**تصحيح وصف قديم في الملف ده:** كان مكتوب إن الإنتاج «مش منشور» في مواضع سابقة — الإنتاج **منشور وشغال** على `https://system.wahyacademy.online`، واللي مش منشور هو تحديثاته الجديدة.
+
 ## الحالة كما كانت موثّقة في ١ ديسمبر ٢٠٢٦
 > القسم ده وصف بتاريخه، مش وصف للحالة دلوقتي. أي جملة عن حالة البيئة أو رقم migration هنا لازم تتقرأ بتاريخها؛ الحالة الحالية تتأكد من `wrangler d1 migrations list` و`/api/health` (بترجع `build` بالـ SHA المنشور).
 **الإنتاج شغال**، كله على الخطة المجانية:

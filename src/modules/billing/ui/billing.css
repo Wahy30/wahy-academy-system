@@ -23,7 +23,8 @@
 .billing-summary > div { display: grid; gap: .25rem; padding: .8rem 1rem; border: 1px solid #e9dcca; border-radius: 12px; background: #faf5e9; }
 .billing-summary span { font-size: .85rem; color: #665335; }
 .billing-summary strong { font-size: 1.75rem; color: #45341d; font-variant-numeric: tabular-nums; line-height: 1.25; }
-.billing-scroll { max-width: 100%; overflow: auto; border: 1px solid #e8ddc7; border-radius: 12px; margin-block: .85rem; }
+/* scrollbar-gutter ثابت: الصندوق اللي بيسكرول كان بيخسر 15px فحواف الجداول في نفس الصفحة مش بتستوي */
+.billing-scroll { max-width: 100%; overflow: auto; scrollbar-gutter: stable; border: 1px solid #e8ddc7; border-radius: 12px; margin-block: .85rem; }
 .billing-scroll .screen-table-scroll { overflow: visible; }
 .billing-scroll table { min-width: 40rem; border-radius: 0; background: #fff; }
 .billing-scroll th { white-space: nowrap; }
@@ -116,7 +117,7 @@
 .billing-status-partial .screen-badge,.billing-status-pending .screen-badge,.followup-next_step_overdue .screen-badge,.reports-small .screen-badge { background:var(--warning-soft); color:#73531B; }
 .billing-status-open .screen-badge { background:var(--info-soft); color:#354D69; }
 .billing-status-void .screen-badge,.billing-status-rejected .screen-badge,.followup-assignee_inactive .screen-badge { background:var(--danger-soft); color:#833828; }
-.billing-scroll,.reports-desktop-reasons .screen-table-scroll,.followup-desktop .screen-table-scroll { max-height:65vh; overflow:auto; border-color:var(--border); }
+.billing-scroll,.reports-desktop-reasons .screen-table-scroll,.followup-desktop .screen-table-scroll { max-height:65vh; overflow:auto; border-color:var(--border);  scrollbar-gutter: stable; }
 .billing-scroll .screen-table-scroll { overflow:visible; }
 .billing-scroll table,.reports-desktop-reasons table,.followup-desktop table { border-collapse:separate; border-spacing:0; overflow:visible; }
 .billing-scroll th,.reports-desktop-reasons thead th,.followup-desktop th { position:sticky; inset-block-start:0; z-index:1; background:var(--neutral-soft); color:var(--ink); }
@@ -277,3 +278,40 @@
 .billing-danger-link{color:var(--danger);font-size:.9em}
 .open-invoice-void{margin:.6rem 0 0}
 .open-invoice-void.screen-actions{margin-top:.8rem;border-top:1px dashed var(--border);padding-top:.8rem}
+/* بلوك المسودات فوق جدول الفواتير (قرار المنسق 5 ديسمبر): عدّاد خاص، والجدول تحته فواتير بس */
+.billing-drafts-block { margin: 0 0 1rem; padding: .6rem .75rem; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-soft, #f7f9f8); }
+.billing-drafts-block h3 { display: flex; align-items: center; gap: .5rem; margin: 0 0 .5rem; font-size: .95rem; }
+/* QA (5 ديسمبر، 390px): كروت المسودات كانت بتزاحم رقم الفاتورة على اسم الأسرة وتقطع «رجعت لمسودة» — كل عنصر سطر لوحده */
+@media (max-width: 640px) {
+  .billing-drafts-block .billing-cell { display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; min-width: 0; }
+  .billing-drafts-block .billing-family,
+  .billing-drafts-block .billing-invoice-link { display: block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: start; }
+  .billing-drafts-block .billing-note { display: block; max-width: 100%; white-space: normal; }
+  .billing-drafts-block td button { white-space: normal; }
+}
+
+/* كشف حساب الأسرة: 5 كروت إجماليات — 5 أعمدة على 1280+، و3+2 تحتها، وكارت في السطر على الموبايل؛ عشان مفيش كارت لوحده ولا مساحة ميتة. */
+/* كارت إجماليات كشف الحساب: عدد البنود متغير (5 أو 6 أو 7 حسب العملة)، فالشبكة تتظبط على المحتوى
+   بدل 5 أعمدة ثابتة — كانت بتسيب الرقم السادس لوحده في صف تاني بجنبه فراغ (عيب جيميناي 5 ديسمبر). */
+.family-statement-total .sales-details { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+
+/* موبايل (QA 5 ديسمبر): جدول بنود الفاتورة يتحوّل كروت بدل تمرير أفقي وقص عمود الخصم. */
+@media (max-width: 640px) {
+  .invoice-lines thead { display: none; }
+  .invoice-lines, .invoice-lines tbody, .invoice-lines tr, .invoice-lines td { display: block; width: 100%; }
+  .invoice-lines tr { border: 1px solid var(--border); border-radius: 12px; padding: .6rem .75rem; margin-block-end: .6rem; background: var(--surface); }
+  .invoice-lines td { display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; padding: .22rem 0; border: 0; text-align: start; min-width: 0; }
+  .invoice-lines td::before { content: attr(data-label); color: var(--muted); font-size: .83rem; flex: 0 0 auto; }
+  .invoice-lines td[colspan] { justify-content: flex-start; }
+  .invoice-lines td[colspan]::before { content: none; }
+  /* زر مساعد وحي العايم بيغطي أول خانة في نموذج تسجيل الدفعة — النموذج ياخد مساحة تحت. */
+  .billing-form { padding-block-end: 4.5rem; }
+}
+
+/* عيبة 4أ (باص 390، 5 ديسمبر): البنود بقت كروت، بس الخلية كانت 494px جوه حاوية 329 لأن
+   .table-scroll > table بيفرض min-width:520px. هنا بنلغي السكرول الأفقي جوه الكارت والخلية تاخد عرض الحاوية. */
+@media (max-width: 640px) {
+  .invoice-lines-wrap { overflow-x: visible; }
+  .table-scroll > table.invoice-lines { min-width: 0; width: 100%; max-width: 100%; }
+  .invoice-lines td { width: auto; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+}

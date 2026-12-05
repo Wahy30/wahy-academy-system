@@ -17,13 +17,15 @@ describe('exchange rate screen', () => {
     for (const t of ['', '0', '0.0', '-1', '1.2345678', 'abc', '1e3', '1,5']) expect(scaleRate(t)).toBeNull();
     expect(showRate(51_250_000, 1_000_000)).toBe('51.25'); expect(showRate(50_000_000, 1_000_000)).toBe('50.0'); expect(showRate(1, 1_000_000)).toBe('0.000001');
   });
-  it('only owner and admin can open the page', () => {
-    for (const r of ['owner', 'admin'] as const) expect(canOpenPage(me(r), 'exchangeRates')).toBe(true);
-    for (const r of ['sales', 'teacher', 'coordinator'] as const) expect(canOpenPage(me(r), 'exchangeRates')).toBe(false);
+  it('only owner and accountant can open the page', () => {
+    expect(canOpenPage(me('owner'), 'exchangeRates')).toBe(true);
+    // قرار 5 ديسمبر 2026 (تصويت 4-0): المحاسب يقرأ أسعار الصرف كمان، وباقي الأدوار مخفية — والإدارة منها.
+    expect(canOpenPage(me('accountant'), 'exchangeRates')).toBe(true);
+    for (const r of ['admin', 'sales', 'teacher', 'coordinator'] as const) expect(canOpenPage(me(r), 'exchangeRates')).toBe(false);
   });
-  it('lists rates for admin without a form, owner gets the form and saves with a key', async () => {
+  it('lists rates for the accountant without a form, owner gets the form and saves with a key', async () => {
     const fetch = vi.fn(async (_u: string, init?: RequestInit) => init?.method === 'POST' ? json({ ...rate }) : json({ rates: [rate] })); vi.stubGlobal('fetch', fetch);
-    await act(async () => root.render(<ExchangeRates me={me('admin')} />));
+    await act(async () => root.render(<ExchangeRates me={me('accountant')} />));
     expect(host.textContent).toContain('1 USD = 51.25 EGP'); expect(host.querySelector('[aria-label="تسجيل سعر"]')).toBeNull();
     act(() => root.unmount()); root = createRoot(host);
     await act(async () => root.render(<ExchangeRates me={me('owner')} />));

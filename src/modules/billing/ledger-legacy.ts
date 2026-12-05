@@ -6,8 +6,9 @@ import type { Currency } from '../../contracts/types';
 import { conflict,invalid } from './validation';
 import { sourceId } from './ledger-common';
 import { ulid } from '../../shared/ulid';
-import { deferralDay } from './ledger-deferral';
+import { deferralDay,nextMonth } from './ledger-deferral';
 import { isPeriodLocked,stageJournal,type LedgerStageCtx } from './ledger-posting';
+import { ledgerSourceOff } from '../../shared/reason-text';
 
 export const LEGACY_TYPES=['invoice','payment','refund'] as const;
 export type LegacyType=(typeof LEGACY_TYPES)[number];
@@ -46,7 +47,8 @@ export async function stageLegacy(ctx:LedgerStageCtx,type:LegacyType,id:string,e
   if(!d||d.valid!==1||(expected&&(d.amount!==expected.amount||d.currency!==expected.currency)))return conflict('legacy source facts invalid');
   const issues=await sourceIssues(ctx.db,type,id);
   if(issues.some(i=>i!=='missing'))return conflict('legacy source has reconciliation differences');
-  const day=await postingDate(ctx.db,d.instant);
+  // الفواتير: تاريخ القيد هو تاريخ الفاتورة (وبيتزحزح لو شهرها مقفول). الدفعات والمرتجعات: يوم المستند زي ما هو.
+  const day=type==='invoice'?await invoicePostingDayOf(ctx,id,d):await postingDate(ctx.db,d.instant);
   if(!issues.includes('missing')){
     const saved=await ctx.db.prepare("SELECT id,posting_date FROM journal_entries WHERE source_type=?1 AND source_id=?2 AND posting_kind=?3 AND status='posted'").bind(type,id,d.posting_kind).first<{id:string;posting_date:string}>();
     if(type==='payment'||type==='refund'){
@@ -56,7 +58,9 @@ export async function stageLegacy(ctx:LedgerStageCtx,type:LegacyType,id:string,e
     }else if(!saved||saved.posting_date!==day)return conflict('legacy posting date differs');
     return {journal_id:saved.id,inserted:false};
   }
-  if(!await sourceEnabled(ctx.db,type))return conflict('legacy source disabled');
+  // QA 5 ديسمبر: النص الإنجليزي القديم كان بيتمسح في الواجهة فالشاشة تقع على «البيانات اتغيّرت».
+  // دلوقتي سبب منظّم + اسم المصدر بالعربي، زي رسوم البوابة بالظبط.
+  if(!await sourceEnabled(ctx.db,type))return conflict(ledgerSourceOff(LEGACY_SOURCE_LABEL[type]??'اليومية'),'ledger_source_switched_off');
   const expectedLines=(await ctx.db.prepare('SELECT role_code,is_category,currency,debit,credit,account_id FROM ledger_legacy_expected_lines WHERE source_type=?1 AND source_id=?2 ORDER BY role_code').bind(type,id).all<ExpectedLine>()).results;
 
   // Same source facts and valid allocation state must still hold at the beginning of the atomic batch.
@@ -65,6 +69,7 @@ export async function stageLegacy(ctx:LedgerStageCtx,type:LegacyType,id:string,e
   const r=type==='payment'?await stagePaymentLedger(ctx,d,expectedLines,allowDeferral):type==='refund'?await stageRefundLedger(ctx,d,expectedLines,allowDeferral):await stageMappedLegacy(ctx,d,day,expectedLines);
   return {...r,inserted:true};
 }
+export const LEGACY_SOURCE_LABEL:Record<string,string>={payment:'الدفعات',refund:'المرتجعات',invoice:'الفواتير'};
 const handlerCtx=(ctx:HandlerCtx):LedgerStageCtx=>({db:ctx.env.DB,tx:ctx.tx,now:ctx.now});
 // emittedBy is an ActorRef, not a module name. Authoritative source rows, not the envelope actor, supply posting facts.
 export async function onLedgerInvoiceIssued(e:EventEnvelope<'invoice.issued'>,ctx:HandlerCtx){
@@ -95,20 +100,35 @@ async function stageMappedLegacy(ctx:LedgerStageCtx,d:LegacyDocument,day:string,
   const lines=await Promise.all(expectedLines.map(async l=>({...await mapping(ctx.db,l),currency:l.currency,debit:l.debit,credit:l.credit,reverses_line_id:null})));
   return stageJournal(ctx,{source_type:d.source_type,source_id:d.source_id,posting_kind:d.posting_kind,posting_date:day,currency:d.currency,reversal_of:null,lines});
 }
-export async function stageNewInvoiceLedger(ctx:LedgerStageCtx,id:string,v:{currency:Currency;total:number;subtotal:number;discount_total:number}){
+/** تاريخ القيد للفاتورة = تاريخ الفاتورة. لو شهر الفاتورة مقفول، تاريخ القيد بيتزحزح لأول يوم في أول شهر مفتوح
+ *  بعد آخر شهر مقفول (نفس قاعدة الترحيل المتأخر في الدفعات والمرتجعات)، وتاريخ الفاتورة نفسه ما بيتغيّرش.
+ *  بيرجع التاريخ الأصلي كمان عشان الواجهة تعرض بانر «الفترة مقفولة والقيد اتسجل في أول فترة مفتوحة». */
+export async function invoicePostingDay(ctx:{db:D1Database;now:Date},invoiceDate:string):Promise<{day:string;shiftedFrom:string|null}>{
+  if(!isIsoDate(invoiceDate))return conflict('invoice date is invalid','field_invalid_format','invoice_date');
+  const month=invoiceDate.slice(0,7);
+  const last=await ctx.db.prepare('SELECT MAX(period) AS period FROM ledger_effective_period_locks WHERE period>=?1').bind(month).first<{period:string|null}>();
+  if(!last?.period)return {day:invoiceDate,shiftedFrom:null};
+  const day=nextMonth(last.period+'-01');
+  // نفس حد ledger-deferral: مفيش شهر مفتوح جاهز لسه، فالزحزحة مستحيلة ومفيش كتابة.
+  if(day>cairoToday(ctx.now))return conflict('شهر '+last.period+' مقفول في الحسابات، وأول فترة مفتوحة بعده بتبدأ '+day
+    +'، والتاريخ ده لسه مجاش. القيد مش هيتسجل قبل '+day+'. لو الفاتورة لازم تترحّل دلوقتي، المالك يفتح شهر '+last.period
+    +' من شاشة إقفال الفترات.','period_locked','invoice_date');
+  return {day,shiftedFrom:invoiceDate};
+}
+async function invoicePostingDayOf(ctx:LedgerStageCtx,id:string,d:LegacyDocument){
+  const own=(await ctx.db.prepare('SELECT invoice_date FROM invoices WHERE id=?1').bind(id).first<{invoice_date:string|null}>())?.invoice_date??null;
+  return own===null?postingDate(ctx.db,d.instant):(await invoicePostingDay(ctx,own)).day;
+}
+export async function stageNewInvoiceLedger(ctx:LedgerStageCtx,id:string,v:{currency:Currency;total:number;subtotal:number;discount_total:number},invoiceDate?:string){
   if(!await sourceEnabled(ctx.db,'invoice'))return conflict('invoice ledger source disabled','invalid_state');
-  const d:LegacyDocument={source_type:'invoice',source_id:id,posting_kind:'issue',currency:v.currency,instant:ctx.now.toISOString(),amount:v.total,gross:v.subtotal,discount:v.discount_total,valid:1};
+  const instant=ctx.now.toISOString();
+  const d:LegacyDocument={source_type:'invoice',source_id:id,posting_kind:'issue',currency:v.currency,instant,amount:v.total,gross:v.subtotal,discount:v.discount_total,valid:1};
   const l=(role_code:string,is_category:number,debit:number,credit:number):ExpectedLine=>({role_code,is_category,debit,credit,currency:v.currency});
   const lines=[l('receivable',0,v.total,0),l('tuition',1,0,v.subtotal)];if(v.discount_total>0)lines.push(l('discount',1,v.discount_total,0));
-  return stageMappedLegacy(ctx,d,await postingDate(ctx.db,d.instant),lines);
-}
-/** Legacy issueInvoice posts later from the invoice.issued handler; refuse up front when that posting could never land. */
-export async function requireOpenInvoicePeriod(ctx:LedgerStageCtx){
-  if(!await sourceEnabled(ctx.db,'invoice'))return;
-  const day=await postingDate(ctx.db,ctx.now.toISOString()),month=day.slice(0,7);
-  if(await ctx.db.prepare('SELECT 1 FROM ledger_effective_period_locks WHERE period=?1').bind(month).first())return conflict('invoice accounting period is closed','period_locked');
-  if(await ctx.db.prepare('SELECT 1 FROM ledger_effective_period_locks WHERE period>?1 LIMIT 1').bind(month).first())return conflict('a later accounting period is closed; reopen that period first');
-  ctx.tx.assert('SELECT 1 WHERE NOT EXISTS(SELECT 1 FROM ledger_effective_period_locks WHERE period>=?1)',[month]);
+  // التاريخ الوحيد: تاريخ الفاتورة، وإلا يوم المستند زي قبل كده.
+  const {day,shiftedFrom}=await invoicePostingDay(ctx,invoiceDate===undefined?await postingDate(ctx.db,d.instant):invoiceDate);
+  const j=await stageMappedLegacy(ctx,d,day,lines);
+  return {...j,posting_date:day,shifted_from:shiftedFrom};
 }
 
 /** A19: only a human-authorized caller may create deferral evidence; existing ledger state is rechecked in the batch. */

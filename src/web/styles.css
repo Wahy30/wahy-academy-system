@@ -136,7 +136,7 @@ dl { margin: 0; }
 .screen-filters input, .screen-filters select { width: 100%; }
 .inline-form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
 .inline-form h3 { width: 100%; }
-.screen-badge { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--border); border-radius: 999px; padding: .12rem .65rem; background: var(--surface-2); color: var(--ink-2); font-size: .8rem; font-weight: 600; white-space: nowrap; line-height: 1.6; }
+.screen-badge { display: inline-flex; align-items: center; gap: .3rem; border: 1px solid var(--border); border-radius: 999px; padding: .1rem .55rem; background: var(--surface-2); color: var(--ink-2); font-size: .8rem; font-weight: 600; white-space: nowrap; line-height: 1.2; }
 .screen-error { border: 1px solid #f1c6c1; border-inline-start: 4px solid var(--danger); border-radius: var(--radius); padding: .8rem 1rem; background: var(--danger-soft); color: var(--danger); }
 .screen-dialog { width: min(32rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; border: 0; border-radius: 16px; padding: 1.5rem; color: var(--ink); box-shadow: 0 30px 80px #0b1f1a40; }
 .screen-dialog::backdrop { background: #0b1f1a73; backdrop-filter: blur(2px); }
@@ -144,7 +144,9 @@ dl { margin: 0; }
 .shell :focus-visible, .screen-dialog :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 /* ---------- الجداول (مرقمة تلقائيًا) ---------- */
-.screen-table-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+/* scrollbar-gutter ثابت: صندوق فيه سكرول راسي كان بيخسر 15px من عرضه فحواف الجداول في نفس الصفحة
+   مش بتستوي (1131 مقابل 1146) — عيب جيميناي 5 ديسمبر. */
+.screen-table-scroll { overflow-x: auto; scrollbar-gutter: stable; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
 .screen-table-scroll table { min-width: 36rem; }
 table { width: 100%; border-collapse: collapse; background: var(--surface); font-size: .9rem; }
 th, td { padding: .75rem .9rem; border-bottom: 1px solid var(--border); text-align: start; vertical-align: middle; }
@@ -167,8 +169,8 @@ td.cell-actions button.link + button.link { margin-inline-start: .25rem; }
 /* الترقيم: عمود # أول كل جدول */
 table { counter-reset: row var(--row-start, 0); }
 table > tbody > tr { counter-increment: row; }
-table > thead > tr::before { content: '#'; display: table-cell; width: 3rem; padding: .75rem .9rem; background: var(--surface-2); color: var(--muted); font-weight: 700; font-size: .78rem; border-bottom: 1px solid var(--border); text-align: center; }
-table > tbody > tr::before { content: counter(row); display: table-cell; width: 3rem; padding: .75rem .5rem; color: var(--muted); font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; border-bottom: 1px solid var(--border); vertical-align: middle; }
+table > thead > tr::before { content: '#'; display: table-cell; width: 3rem; padding: .45rem .9rem; line-height: 1; background: var(--surface-2); color: var(--muted); font-weight: 700; font-size: .78rem; border-bottom: 1px solid var(--border); text-align: center; }
+table > tbody > tr::before { content: counter(row); display: table-cell; width: 3rem; padding: .22rem .5rem; line-height: 1; color: var(--muted); font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; border-bottom: 1px solid var(--border); vertical-align: middle; }
 table > tbody > tr:last-child::before { border-bottom: 0; }
 table.no-number > thead > tr::before, table.no-number > tbody > tr::before { content: none; display: none; }
 
@@ -283,16 +285,16 @@ button.kpi:hover:not(:disabled) { background: var(--surface); border-color: var(
   h2 { font-size: 1.3rem; }
   .home-hero { padding: 1.2rem; }
   .kpi-value { font-size: 1.45rem; }
-  .screen-table-scroll.mobile-cards { overflow-x: visible; min-width: 0; max-width: 100%; background: transparent; border: 0; box-shadow: none; }
-  .screen-table-scroll.mobile-cards table { display: block; width: 100%; min-width: 0; max-width: 100%; background: transparent; overflow: visible; }
-  .screen-table-scroll.mobile-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .screen-table-scroll.mobile-cards tbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
-  .screen-table-scroll.mobile-cards tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: .5rem; box-shadow: var(--shadow-sm); }
-  .screen-table-scroll.mobile-cards tbody tr::before { display: block; width: auto; text-align: start; padding: .15rem .5rem; border: 0; color: var(--brand); content: '#' counter(row); }
-  .screen-table-scroll.mobile-cards td { display: block; min-width: 0; max-width: 100%; overflow-wrap: anywhere; padding: .45rem .5rem; }
-  .screen-table-scroll.mobile-cards td:last-child { border-bottom: 0; }
-  .screen-table-scroll.mobile-cards td::before { content: attr(data-label); display: block; direction: rtl; text-align: right; color: var(--muted); font-size: .76rem; font-weight: 600; margin-block-end: .15rem; }
-  .screen-table-scroll.mobile-cards td button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .screen-table-scroll:not(.no-cards) { overflow-x: visible; min-width: 0; max-width: 100%; background: transparent; border: 0; box-shadow: none; }
+  .screen-table-scroll:not(.no-cards) table { display: block; width: 100%; min-width: 0; max-width: 100%; background: transparent; overflow: visible; }
+  .screen-table-scroll:not(.no-cards) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .screen-table-scroll:not(.no-cards) tbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  .screen-table-scroll:not(.no-cards) tbody tr { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; height: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: .5rem; box-shadow: var(--shadow-sm); }
+  .screen-table-scroll:not(.no-cards) tbody tr::before { display: block; width: auto; text-align: start; padding: .15rem .5rem; border: 0; color: var(--brand); content: '#' counter(row); }
+  .screen-table-scroll:not(.no-cards) td { display: block; min-width: 0; max-width: 100%; overflow-wrap: anywhere; padding: .45rem .5rem; }
+  .screen-table-scroll:not(.no-cards) td:last-child { border-bottom: 0; }
+  .screen-table-scroll:not(.no-cards) td::before { content: attr(data-label); display: block; direction: rtl; text-align: right; color: var(--muted); font-size: .76rem; font-weight: 600; margin-block-end: .15rem; }
+  .screen-table-scroll:not(.no-cards) td button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
 
 /* ---------- المهام ---------- */
@@ -424,9 +426,10 @@ button.ref-link.id-label::after { font-size: .9rem; font-family: inherit; }
 /* أيقونات الأقسام (مجموعة B): 24px في السايدبار و32px على الكروت، بدون tint/filter. */
 .nav-group { display: flex; align-items: center; gap: .5rem; }
 .nav-group img { width: 24px; height: 24px; flex: 0 0 24px; }
-.section-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: .75rem; margin-block-end: 1rem; }
+.section-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: .75rem; margin-block-end: 1rem; }
 .section-card { display: flex; align-items: center; gap: .6rem; padding: .75rem .9rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); font-weight: 700; color: var(--brand); text-align: start; }
 .section-card img { width: 32px; height: 32px; flex: 0 0 32px; }
+.section-card span { min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; font-size: var(--font-size-body); }
 .section-card:hover { border-color: var(--brand); }
 
 /* QA (جيميناي، مرتين): جدول المستخدمين كان 1216px جوه 935 → تمرير أفقي وعمود الإجراءات بره الشاشة.
@@ -434,3 +437,354 @@ button.ref-link.id-label::after { font-size: .9rem; font-family: inherit; }
 td.cell-wrap, th.cell-wrap { white-space: normal; overflow-wrap: anywhere; }
 td.cell-actions, th.cell-actions { position: sticky; left: 0; background: var(--surface); box-shadow: -1px 0 0 var(--border); }
 th.cell-actions { background: var(--surface-2); }
+
+/* جدول الأسر (مواصفة 4 Dec 2026): عمود الأسرة 240px، حشو أقل، وأول عمودين ثابتين على كل المقاسات
+   (كانوا ثابتين تحت 1100px بس، وQA لاقى العمود مش ثابت على 1280). الجدول أوسع من مساحة الشاشة
+   فالسكرول الأفقي بيحصل، والعمود الأول لازم يفضل ظاهر.
+   كل القواعد متسقطة على .families-table عشان ما تسربش لبقية الجداول. */
+.families-table table { width: 100%; min-width: 0; }
+.families-table th, .families-table td { padding: .5rem .55rem; white-space: normal; }
+/* الاسم في أول عمود كان بيطلع بره الخلية: زر الرابط عليه white-space: nowrap ووصل 500px جوه خلية 240px،
+   فالنص كان بيتقطع حرف حرف ويفوت على الأعمدة اللي جنبه. هنا بس نسمح باللف جوه الخلية. */
+.families-table td:first-child button.link { display: inline; max-width: 100%; white-space: normal; text-align: start; }
+.families-table th:first-child, .families-table td:first-child { width: 15rem; min-width: 0; max-width: 15rem; }
+/* «المرحلة» قيمها طويلة («مشترك (مستني الدفع)») — سطر واحد، والأعمدة القصيرة تاخد حد أدنى مقروء */
+.families-table td[data-label="المرحلة"] { white-space: normal; }
+.families-table td[data-label="الأولوية"] { min-width: 5rem; }
+.families-table td[data-label="الخطوة التالية"] { min-width: 9rem; }
+.families-table td[data-label="الحالة"] { min-width: 5rem; }
+.families-table td[data-label="المتابعة (القاهرة)"] { white-space: nowrap; }
+.families-table td[data-label="رقم التواصل"] { min-width: 8.5rem; white-space: nowrap; }
+.families-table thead tr::before, .families-table tbody tr::before { position: sticky; inset-inline-start: 0; z-index: 3; background: var(--surface-2); }
+.families-table th:first-child, .families-table td:first-child { position: sticky; inset-inline-start: 3rem; z-index: 2; background: var(--surface); }
+.families-table thead th:first-child { background: var(--surface-2); }
+/* تحت 1100px الجدول أضيق من محتواه: نرجّع أرضية عرض عشان الأعمدة ما تتكسرش حرف حرف، والسكرول الأفقي مع الأعمدة الثابتة */
+@media (max-width: 1100px) {
+  .families-table table { min-width: 60rem; }
+}
+@media (max-width: 640px) {
+  .families-table table { min-width: 0; }
+  .families-table th:first-child, .families-table td:first-child { position: static; width: auto; min-width: 0; max-width: none; }
+}
+
+/* ---------- الشل المشترك (مواصفة أحمد، 4 ديسمبر 2026) ----------
+   شريط قسم 48px بلون القسم، وتحته «شريط التحكم» 88px (مسار 44 + بحث/فلاتر/ندّافة 44)،
+   والقسم بيعلن قائمته من sections.ts وبيرسم محتواه بس. */
+.app-shell { display: flex; flex-direction: column; min-height: 100vh; min-width: 0; }
+html, body { overflow-x: clip; max-width: 100%; }
+html { scroll-padding-top: calc(var(--shell-bar-h) + var(--cp-h, 71px)); }
+.shell-bar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: .7rem; height: var(--shell-bar-h); padding: 0 16px; background: var(--brand); color: #fff; }
+/* بند 2 (مراجعة Gemini 5 ديسمبر): مؤشر الفوكس جوّه الشريط كان بلون البراند نفسه (صفر تباين، مش باين خالص).
+   إطار أبيض جوّه الزر + توهج أبيض بره، عشان يبان على خلفية الشريط الغامقة. */
+.shell-bar :focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+.shell-bar button:focus-visible, .shell-bar a:focus-visible { box-shadow: 0 0 0 3px #ffffff8c; }
+/* زر «الأقسام» الثابت (مواصفة 5 ديسمبر): أيقونة + نص، بيرجّع للانشر من أي شاشة */
+.shell-bar .shell-home { flex: none; min-height: 34px; padding: 0 .6rem; display: inline-flex; align-items: center; gap: .35rem; background: #ffffff1f; border: 1px solid #ffffff2e; color: #fff; border-radius: 9px; box-shadow: none; font-weight: 700; font-size: .85rem; white-space: nowrap; }
+.shell-bar .shell-home:hover:not(:disabled) { background: #ffffff33; color: #fff; }
+.shell-section-name { font-weight: 700; font-size: .92rem; color: #fff; white-space: nowrap; padding-inline-end: .7rem; border-inline-end: 1px solid #ffffff33; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.shell-menu { display: flex; align-items: center; gap: .1rem; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.shell-menu::-webkit-scrollbar { display: none; }
+.shell-bar .shell-menu > button, .shell-bar .shell-more > button { flex: none; background: transparent; border: 0; box-shadow: none; color: #e4f0ec; font-weight: 600; font-size: .85rem; padding: .35rem .55rem; min-height: 34px; border-radius: 8px; white-space: nowrap; }
+.shell-bar .shell-menu > button:hover:not(:disabled), .shell-bar .shell-more > button:hover:not(:disabled) { background: #ffffff21; color: #fff; }
+.shell-bar .shell-menu > button.active { background: #ffffff29; color: #fff; font-weight: 700; box-shadow: inset 0 -2px 0 var(--gold); }
+.shell-more { position: relative; flex: none; }
+.shell-drop { position: absolute; inset-inline-start: 0; top: calc(100% + 6px); min-width: 12rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-md, 0 10px 24px #0f2d251f); padding: .35rem; display: grid; gap: .1rem; z-index: 40; }
+.shell-drop button { background: transparent; border: 0; box-shadow: none; color: var(--ink); text-align: start; font-weight: 600; font-size: .85rem; padding: .45rem .6rem; min-height: 34px; border-radius: 7px; }
+.shell-drop button:hover:not(:disabled) { background: var(--brand-soft); color: var(--brand-hover); }
+.shell-drop button.active { background: var(--brand-soft); color: var(--brand-hover); }
+.shell-drop button.danger { color: var(--danger); }
+.shell-drop button.danger:hover:not(:disabled) { background: var(--danger-soft); color: var(--danger); }
+.shell-drop[hidden] { display: none; }
+/* منسدلة المجموعة في شريط القسم: .shell-menu عليه overflow-x:auto فبيقُص أي منسدلة absolute جوّاه،
+   فالمنسدلة بتترسم fixed بموضع محسوب من الزرار (ShellBar.placeMenu). نفس مشكلة قايمة «المزيد». */
+.shell-drop.shell-drop-fixed { position: fixed; inset-inline-start: auto; inset-inline-end: auto; right: auto; bottom: auto; z-index: 60; max-width: calc(100vw - 16px); max-height: 70vh; overflow-y: auto; }
+/* ديسكتوب: دروداون لكل قسم في نفس الشريط الأخضر (قرار المنسق 5 ديسمبر) */
+.shell-menu.shell-sections { gap: .15rem; }
+.shell-menu.shell-sections > button, .shell-menu.shell-sections .shell-more > button { color: #e4f0ec; }
+.shell-menu.shell-sections > button.active, .shell-menu.shell-sections .shell-more > button.active { background: #ffffff29; color: #fff; font-weight: 700; box-shadow: inset 0 -2px 0 var(--gold); }
+.shell-trailing { display: flex; align-items: center; gap: .5rem; flex: none; }
+.shell-bar .shell-settings { width: 34px; min-height: 34px; padding: 0; display: grid; place-items: center; background: #ffffff1f; border: 1px solid #ffffff2e; color: #fff; border-radius: 9px; box-shadow: none; }
+.shell-bar .shell-settings:hover:not(:disabled) { background: #ffffff33; color: #fff; }
+.shell-user { position: relative; }
+.shell-bar .shell-user-btn { display: flex; align-items: center; gap: .45rem; background: #ffffff1f; border: 1px solid #ffffff2e; border-radius: 999px; color: #fff; padding: .18rem .28rem .18rem .65rem; min-height: 34px; box-shadow: none; }
+.shell-bar .shell-user-btn:hover:not(:disabled) { background: #ffffff33; color: #fff; }
+.shell-user-btn .avatar { width: 26px; height: 26px; font-size: .78rem; background: #ffffff; color: var(--brand); }
+.shell-user-btn .who { color: #fff; font-size: .8rem; }
+.shell-user-btn .who small { color: #cfe3dd; font-size: .7rem; }
+.shell-user-menu { inset-inline-start: auto; inset-inline-end: 0; }
+
+/* زر قائمة القسم على الموبايل (بند 2): بيفتح لوحة واحدة فيها مجموعات القسم قابلة للتوسيع */
+.shell-panel-toggle { flex: none; background: #ffffff1f; border: 1px solid #ffffff2e; color: #fff; border-radius: 9px; box-shadow: none; font-weight: 700; font-size: .85rem; min-height: 34px; padding: 0 .6rem; white-space: nowrap; }
+.shell-panel-toggle:hover:not(:disabled) { background: #ffffff33; }
+.shell-panel { position: absolute; top: 100%; inset-inline: 0; background: var(--surface); border-bottom: 1px solid var(--border); box-shadow: var(--shadow-md, 0 10px 24px #0f2d251f); padding: .4rem .6rem; display: grid; gap: .1rem; z-index: 45; max-height: 70vh; overflow-y: auto; }
+.shell-panel[hidden] { display: none; }
+.shell-panel > button, .shell-mgroup > button { background: transparent; border: 0; box-shadow: none; color: var(--ink); text-align: start; font-weight: 600; font-size: .92rem; padding: .5rem .6rem; min-height: 44px; border-radius: 8px; }
+.shell-panel > button.active, .shell-mgroup > button.active { background: var(--brand-soft); color: var(--brand-hover); }
+.shell-mgroup > summary { list-style: none; cursor: pointer; font-weight: 700; font-size: .92rem; color: var(--ink); padding: .5rem .6rem; min-height: 44px; display: flex; align-items: center; border-radius: 8px; }
+.shell-mgroup > summary::after { content: '▾'; margin-inline-start: auto; color: var(--muted); }
+.shell-mgroup:not([open]) > summary::after { content: '◂'; }
+.shell-mgroup > button { padding-inline-start: 1.4rem; width: 100%; }
+/* رسالة الرابط المجهول على اللانشر (بند 3) */
+.shell-route-notice { margin: .6rem auto 0; max-width: 34rem; background: var(--danger-soft, #fde8e8); color: var(--danger, #b3261e); border: 1px solid currentColor; border-radius: 10px; padding: .5rem .9rem; font-size: .88rem; font-weight: 600; }
+
+/* صفحة الأقسام: شريط رفيع بلون البراند، البروفايل بس على اليمين (لقطة أحمد 4 ديسمبر) */
+.launcher-bar { height: 34px; padding: 0 12px; gap: 0; }
+.launcher-bar { justify-content: flex-end; }
+.launcher-bar .shell-trailing { margin-inline-start: 0; }
+.launcher-bar .shell-user-btn { background: transparent; border: 0; box-shadow: none; padding: 0; gap: .4rem; min-height: 0; border-radius: 8px; }
+.launcher-bar .shell-user-btn:hover:not(:disabled) { background: transparent; color: #fff; }
+.launcher-bar .shell-user-btn .avatar { width: 20px; height: 20px; font-size: .62rem; }
+.launcher-bar .shell-user-btn .who { display: flex; flex-direction: column; align-items: flex-start; font-size: .72rem; line-height: 1.1; }
+.launcher-bar .shell-user-btn .who small { font-size: .6rem; line-height: 1.1; color: #cfe3dd; }
+
+/* شريط التحكم: صف المسار 44px + صف البحث والفلاتر والندّافة 44px = 88px، ونفس حشو المحتوى */
+.control-panel { position: sticky; top: var(--shell-bar-h); z-index: 25; background: var(--surface); border-bottom: 1px solid var(--border); padding: 5px 16px; }
+.cp-top { display: flex; align-items: center; gap: 1rem; min-height: 30px; }
+.cp-crumbs { display: flex; align-items: center; gap: .35rem; min-width: 0; flex: 1; overflow: hidden; }
+.cp-crumb { background: transparent; border: 0; box-shadow: none; color: var(--muted); font-weight: 600; font-size: .8rem; padding: .2rem .2rem; min-height: 26px; white-space: nowrap; }
+.cp-crumb:hover:not(:disabled) { color: var(--brand-hover); background: transparent; text-decoration: underline; }
+.cp-sep { color: var(--muted); font-size: .85rem; }
+.cp-crumbs .topbar-title { flex: none; min-width: 0; }
+.cp-crumbs .topbar-title strong { font-size: 18px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.cp-actions { display: flex; align-items: center; gap: .5rem; flex: none; }
+.cp-actions button, .cp-actions a { min-height: 32px; font-size: .82rem; }
+.cp-bottom { display: flex; align-items: center; gap: .6rem; min-height: 30px; }
+.cp-search, .cp-search-empty { flex: 0 1 21rem; min-width: 10rem; }
+.cp-search { position: relative; display: flex; align-items: center; }
+.cp-search-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.cp-search input { width: 100%; min-height: 26px; font-size: var(--font-size-body); }
+.cp-controls { display: flex; align-items: center; gap: .35rem; flex: none; }
+.cp-pop { position: relative; }
+.cp-pop summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: .3rem; min-height: 26px; padding: .3rem .65rem; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); color: var(--ink-2); font-size: .82rem; font-weight: 600; }
+.cp-pop summary::-webkit-details-marker { display: none; }
+.cp-pop[open] summary { border-color: var(--brand); color: var(--brand-hover); }
+.cp-pop-body { position: absolute; inset-inline-start: 0; top: calc(100% + 6px); z-index: 35; min-width: 18rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-md, 0 10px 24px #0f2d251f); padding: .75rem; display: grid; gap: .6rem; }
+.cp-grouping { display: flex; align-items: center; gap: .35rem; font-size: .82rem; color: var(--ink-2); font-weight: 600; }
+.cp-grouping select { min-height: 26px; font-size: var(--font-size-body); }
+.cp-btn { display: inline-flex; align-items: center; gap: .3rem; min-height: 26px; padding: .3rem .65rem; font-size: .82rem; background: var(--surface); border: 1px solid var(--border-strong); color: var(--ink-2); border-radius: 8px; }
+.cp-btn:hover:not(:disabled) { border-color: var(--brand); color: var(--brand-hover); }
+.cp-trailing { display: flex; align-items: center; gap: .5rem; margin-inline-start: auto; flex: none; }
+.cp-views { display: flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+.cp-views button { background: var(--surface); border: 0; box-shadow: none; color: var(--ink-2); min-height: 26px; padding: .25rem .55rem; font-size: .8rem; font-weight: 600; border-radius: 0; }
+.cp-views button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand-hover); }
+.cp-pager { display: flex; align-items: center; gap: .3rem; min-width: 0; }
+.cp-pager button { min-height: 26px; min-width: 44px; width: 44px; padding: 0; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--border-strong); color: var(--ink-2); border-radius: 8px; font-size: 1rem; line-height: 1; }
+.cp-pager button:hover:not(:disabled) { border-color: var(--brand); color: var(--brand-hover); }
+.cp-range-note { font-size: .72rem; color: var(--muted); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cp-range { font-size: .82rem; font-weight: 700; color: var(--ink-2); font-variant-numeric: tabular-nums; padding: 0 .35rem; white-space: nowrap; }
+.cp-bottom .disabled-reason { position: absolute; }
+@media (max-width: 900px) {
+  /* الموبايل (قرار أحمد 4 ديسمبر): شريط التحكم صف واحد مضغوط — مسار + بحث + فلاتر، والندّافة سطر تحته، الارتفاع الكلي ≤ 110px */
+  .control-panel { padding: 3px 12px; display: grid; grid-template-columns: minmax(0,1fr) minmax(110px,1.1fr) auto auto; grid-template-areas: "crumbs search pop pop" "actions actions actions actions" "pager pager pager pager"; align-items: center; gap: 2px 6px; }
+  .cp-top, .cp-bottom, .cp-controls { display: contents; }
+  .cp-crumbs { grid-area: crumbs; min-width: 0; overflow: hidden; }
+  .cp-crumbs .topbar-title { flex: 0 1 auto; min-width: 0; }
+  /* على الموبايل عنوان الصفحة بياخد عرض الشريط كله: «الفواتير والمدفوعات» كان مقصوص (QA 5 ديسمبر) */
+  .cp-crumbs .cp-crumb, .cp-crumbs .cp-sep { display: none; }
+  .cp-crumbs .topbar-title strong { font-size: 14px; }
+  .cp-search, .cp-search-empty { grid-area: search; min-width: 0; flex: none; }
+  .cp-search-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .cp-search input { min-width: 0; width: 100%; min-height: 26px; height: 26px; font-size: .82rem; }
+  .cp-pop { grid-area: pop; justify-self: end; }
+  .cp-pop summary { min-height: 26px; padding: .1rem .5rem; }
+  .cp-actions { grid-area: actions; min-width: 0; }
+  .cp-actions button, .cp-actions a { min-height: 26px; height: 26px; padding: 0 .5rem; font-size: .78rem; }
+  .cp-grouping, .cp-btn { display: none; }
+  .cp-trailing { grid-area: pager; justify-self: stretch; margin-inline-start: 0; min-width: 0; }
+  .cp-pager { width: 100%; }
+  .cp-range-note { flex: 1 1 auto; text-align: start; }
+  .cp-pager button { min-width: 44px; width: 44px; min-height: 44px; height: 44px; } /* هدف لمس 44px (بند QA) */
+  .cp-range { padding: 0 .2rem; font-size: .78rem; }
+  .cp-views { display: none; }
+  .control-panel .cp-reasons { display: none; } /* على الموبايل أسباب تعطيل الأسهم بتطول الشريط؛ الندّافة بتفضل واضحة */
+  .shell-user-btn .who { display: none; }
+}
+/* عرض الكروت لجدول الأسر (زر «كروت» في شريط التحكم): نفس بيانات الصفوف في بطاقة لكل أسرة */
+.families-table.force-cards thead { display: none; }
+.families-table.force-cards table, .families-table.force-cards tbody, .families-table.force-cards tr, .families-table.force-cards td { display: block; width: auto; max-width: none; min-width: 0; }
+.families-table.force-cards tbody tr { border: 1px solid var(--border); border-radius: 12px; padding: .6rem .8rem; margin-block-end: .6rem; background: var(--surface); box-shadow: var(--shadow-sm); }
+.families-table.force-cards td { border: 0; padding: .22rem 0; display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); gap: .6rem; align-items: baseline; }
+.families-table.force-cards td::before { content: attr(data-label); color: var(--muted); font-size: .74rem; font-weight: 700; white-space: normal; }
+.families-table.force-cards td[data-label="الأسرة"] { display: block; font-size: .95rem; }
+.families-table.force-cards td[data-label="الأسرة"]::before { display: none; }
+.families-table.force-cards td:first-child { position: static; background: transparent; }
+/* كل صفحات النظام في nav واحد مخفي بصريًا: تنقّل مباشر بدون ما يبان في الشكل */
+/* مخفي تمامًا: مكانش في الـflow لكن أزراره الممدودة كانت بتوسّع عرض الصفحة على الموبايل (QA جيميناي 4 ديسمبر) */
+.shell-all-pages { display: none; }
+/* القوايم المخفية بـ hidden لازم تختفي فعلاً: قاعدة display: grid بتغلب [hidden] الافتراضي */
+.shell-drop[hidden], .shell-all-pages[hidden] { display: none; }
+/* <details> المقفول لازم يخفي محتواه: قاعدة display: grid على الجسم بتغلب سلوك المتصفح */
+.cp-pop:not([open]) .cp-pop-body { display: none; }
+.cp-reasons { display: inline-flex; flex-wrap: nowrap; gap: .4rem; margin-inline-start: .35rem; padding: 0; color: var(--muted); font-size: .74rem; font-weight: 500; white-space: nowrap; }
+.cp-reasons .disabled-reason { margin: 0; }
+.control-panel .disabled-reason { position: static; }
+.shell-apps { position: relative; flex: none; }
+.shell-apps-menu { inset-inline-start: 0; min-width: 13rem; }
+.shell-apps-menu button { text-align: start; }
+/* سبب تعطيل أسهم الندّافة سطر هادي رمادي، مش شريط تحذير */
+.cp-reasons .disabled-reason { color: inherit; font-size: inherit; font-weight: inherit; }
+
+/* ---------- الليست الموحد (4 ديسمبر 2026) ---------- */
+.list-view { width: 100%; min-width: 0; }
+.lv-table { width: 100%; border-collapse: collapse; font-size: var(--list-font); }
+.lv-table thead th { position: sticky; top: calc(var(--shell-bar-h) + var(--cp-h, 71px)); z-index: 2; height: var(--list-head-h); padding: 0 .5rem; background: var(--surface-2); border-bottom: 1px solid var(--border); color: var(--muted); font-weight: 700; font-size: .78rem; text-align: start; white-space: nowrap; }
+.lv-table tbody td { height: var(--list-row-h); padding: 0 .5rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.lv-table tbody tr:hover { background: var(--brand-soft); }
+.lv-table tbody tr.lv-clickable { cursor: pointer; }
+/* صفحة الفاتورة كراوت كامل (قرار أحمد 4 ديسمبر): مفيش مودال، والأوامر في شريط ثابت فوق */
+.invoice-route { display: block; padding: 0; background: var(--surface); }
+.invoice-actionbar { position: sticky; top: calc(var(--shell-bar-h) + var(--cp-h, 0px)); z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; padding: .45rem .2rem; margin-block-end: .5rem; background: var(--surface); border-block-end: 1px solid var(--border); }
+.invoice-skeleton { display: grid; gap: .5rem; padding: .6rem .2rem; }
+.invoice-skeleton-bar { display: block; height: .9rem; border-radius: .35rem; background: linear-gradient(90deg, var(--border) 25%, var(--surface) 50%, var(--border) 75%); background-size: 200% 100%; animation: invoice-skeleton-sweep 1.2s linear infinite; }
+.invoice-skeleton-bar.w40 { width: 40%; } .invoice-skeleton-bar.w55 { width: 55%; } .invoice-skeleton-bar.w65 { width: 65%; } .invoice-skeleton-bar.w70 { width: 70%; } .invoice-skeleton-bar.w90 { width: 90%; }
+@keyframes invoice-skeleton-sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .invoice-skeleton-bar { animation: none; } }
+.invoice-route .invoice-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem 1rem; }
+.invoice-route table td, .invoice-route table th { white-space: nowrap; }
+/* 390: أي جدول أعرض من الحاوية بيتحرك جوه نفسه، والصفحة نفسها ما بتعملش تمرير أفقي (QA 5 ديسمبر) */
+.invoice-route { min-width: 0; max-width: 100%; }
+.table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.table-scroll > table { min-width: 520px; }
+.invoice-route .table-scroll > table { width: 100%; }
+
+/* QA 5 ديسمبر 2026: كتلة مجاميع الفاتورة كانت بتخرج برة كارت الصفحة. بقت شبكة بعمود واحد مرن جوه حدود الكارت،
+   وكل سطر: التسمية في البداية والمبلغ في النهاية، وبتلف على 390 بدل ما تمدّ الصفحة. */
+.invoice-route .invoice-totals { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; margin: .9rem 0 0; padding: .3rem .9rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); min-inline-size: 0; max-inline-size: 100%; }
+.invoice-route .invoice-totals > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .2rem 1rem; padding-block: .4rem; border-block-end: 1px solid var(--border); min-inline-size: 0; }
+.invoice-route .invoice-totals > div:last-child { border-block-end: 0; }
+.invoice-route .invoice-totals dt { color: var(--muted); font-size: .87rem; font-weight: 600; min-inline-size: 0; }
+.invoice-route .invoice-totals dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; min-inline-size: 0; overflow-wrap: anywhere; }
+.invoice-route .invoice-totals > div:last-child dd { font-size: 1.15rem; }
+@media (max-width: 480px) { .invoice-route .invoice-totals { padding-inline: .6rem; } .invoice-route .invoice-totals > div { gap: .1rem .5rem; } }
+
+.lv-table tbody tr.lv-selected { background: var(--brand-soft); }
+.lv-table td.lv-end, .lv-table th.lv-end { text-align: end; font-variant-numeric: tabular-nums; }
+.lv-table .lv-check { width: 2.4rem; padding-inline-start: .5rem; }
+/* عمود «#» (طلب أحمد 5 ديسمبر): رقم الصف وبيتثبت مع الهيدر وقت السكرول الأفقي. */
+.lv-table .lv-num { width: 3.1rem; min-width: 3.1rem; text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); background: var(--surface); }
+.lv-table thead th.lv-num { z-index: 4; inset-inline-start: 0; }
+.lv-table tbody td.lv-num { position: sticky; inset-inline-start: 0; z-index: 1; }
+.lv-table tbody tr:hover td.lv-num { background: var(--brand-soft); }
+/* على الموبايل الجدول بيتحول كروت — رقم الصف بيفضل ظاهر أول الكارت (طلب أحمد 5 ديسمبر). */
+.lv-card-num { font-size: .72rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; margin-inline-end: .35rem; }
+.lv-table tbody tr.lv-selected td.lv-num { background: var(--brand-soft); }
+.lv-table .lv-check input { width: 15px; height: 15px; }
+.lv-table .lv-sort { background: transparent; border: 0; box-shadow: none; padding: 0; color: inherit; font: inherit; font-weight: 700; min-height: 0; display: inline-flex; gap: .2rem; }
+.lv-table .lv-sort:hover:not(:disabled) { color: var(--brand-hover); background: transparent; }
+.lv-table td button.link { padding-inline: 0; min-height: 0; font-weight: 600; }
+/* كثافة صفوف الليست الموحد (مواصفة أحمد): سطر واحد لكل خلية على الديسكتوب، وارتفاع الصف 31-34px */
+@media (min-width: 901px) {
+  /* كثافة أودو: كل خلية سطر واحد، ولو مفيش مساحة بيتقص بـ… بدل ما الصف يلفّ سطرين */
+  .lv-table thead th, .lv-table tbody td { white-space: nowrap; }
+  .lv-table tbody td { overflow: hidden; text-overflow: ellipsis; }
+  .lv-table tbody td > * { max-width: 100%; }
+  .lv-table tbody td .badge { white-space: nowrap; padding-block: 0; line-height: 1.5; font-size: .72rem; }
+  .lv-table tbody td.cell-status, .lv-table thead th.cell-status { min-width: 8rem; }
+  .lv-table tbody td.cell-date, .lv-table thead th.cell-date { min-width: 7.5rem; }
+  /* الـcheckbox كان بياخد 40px فبيرفع الصف لـ51 — هنا بقى 16px */
+  .lv-table .lv-check input[type="checkbox"] { width: 16px; height: 16px; min-height: 0; margin: 0; }
+  /* محاذاة العناصر على middle بدل baseline: الـbaseline كان بيضيف ~12px تحت الشارة */
+  .lv-table tbody td { line-height: 1.2; }
+  .lv-table tbody td > *, .lv-table tbody td .billing-status, .lv-table tbody td .badge { vertical-align: middle; }
+  /* كثافة أودو: أزرار الخلية والشارة 22px عشان الصف يوصل 34 */
+  .lv-table tbody td .billing-cell button.link { min-height: 0; height: 20px; padding: 0; }
+  .lv-table tbody td .billing-status, .lv-table tbody td .badge { display: inline-flex; align-items: center; height: 22px; line-height: 1; padding-block: 0; }
+}
+.list-empty { padding: 1rem .5rem; color: var(--muted); font-size: var(--list-font); }
+.lv-card { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); padding: .6rem .75rem; margin-block-end: .55rem; display: grid; gap: .3rem; }
+.lv-card-top { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.lv-card-top strong { font-size: var(--list-font); }
+.lv-card-date { color: var(--muted); font-size: .74rem; white-space: nowrap; }
+.lv-card-amount { font-weight: 700; font-variant-numeric: tabular-nums; }
+.lv-card-bottom { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; }
+.lv-card-sub { color: var(--muted); font-size: .74rem; }
+@media (max-width: 700px) {
+  .lv-table thead { display: none; }
+  .lv-table, .lv-table tbody, .lv-table tr, .lv-table td { display: block; width: auto; }
+  .lv-table tbody tr { border: 1px solid var(--border); border-radius: 12px; padding: .5rem .65rem; margin-block-end: .5rem; }
+  .lv-table tbody td { border: 0; height: auto; padding: .18rem 0; display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: .5rem; }
+}
+/* «المزيد» قائمة ثابتة على الشاشة: مش جوه القائمة القابلة للسحب فمش بتتقص */
+.shell-drop.shell-more-menu { position: fixed; inset-inline-start: auto; z-index: 60; max-height: 70vh; overflow-y: auto; }
+/* QA: اسم القسم/الصفحة كان بيتكرر مرتين (مسار شريط التحكم + عنوان الصفحة) — العنوان بقى مخفي بصريًا وبيفضل لقارئ الشاشة */
+.screen-heading > div > h2 { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* رؤوس مجموعات الليست (تجميع حسب) — سطر رفيع بلون الخلفية، مش صف بيانات */
+.list-view .lv-group-row td { background: var(--surface-2, #f3f6f5); font-weight: 700; font-size: 12px; color: var(--ink-2, #44564f); padding: 4px 8px; }
+.list-view .lv-group { font-weight: 700; font-size: 12px; margin: .5rem 0 .25rem; color: var(--ink-2, #44564f); }
+/* فلاتر سريعة في شريط التحكم (بدل كروت العدادات اللي كانت جوّه الصفحة) */
+.cp-chip { background: transparent; border: 1px solid var(--border); border-radius: 999px; padding: .2rem .6rem; font-size: .8rem; font-weight: 600; min-height: 30px; color: var(--ink); }
+.cp-chip[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink, #0f3d31); }
+/* الشرائح: الفلاتر النشطة ظاهرة في الشريط، و× بيشيل الفلتر ده بس (مواصفة أودو §1) */
+.cp-facets { display: flex; flex-wrap: wrap; gap: .35rem; padding: .35rem .1rem; }
+.cp-facet { display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; padding: .15rem .35rem .15rem .6rem; border: 1px solid var(--brand); border-radius: 999px; background: var(--brand-soft); color: var(--brand-ink, #0f3d31); font-size: .78rem; font-weight: 600; }
+.cp-facet-label { opacity: .85; }
+.cp-facet-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14rem; }
+.cp-facet-x { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 0; border-radius: 50%; background: transparent; color: inherit; font-size: .9rem; line-height: 1; cursor: pointer; }
+.cp-facet-x:hover { background: #0f3d3122; }
+.billing-drafts-pager { display: inline-flex; align-items: center; gap: .35rem; margin-inline-start: .5rem; font-size: .8rem; font-weight: 600; }
+.stale-banner { position: fixed; inset-block-start: .75rem; inset-inline: 50%; transform: translateX(50%); z-index: 90; display: flex; align-items: center; gap: .5rem; background: #7a2e2e; color: #fff; padding: .6rem .9rem; border-radius: 10px; font-size: .85rem; box-shadow: var(--shadow-md, 0 10px 24px #0003); }
+.stale-banner button { background: #fff; color: #7a2e2e; border: 0; border-radius: 8px; padding: .3rem .7rem; font-weight: 700; }
+.billing-cell { display: flex; align-items: baseline; gap: .35rem; min-width: 0; white-space: nowrap; overflow: hidden; }
+.billing-cell-actions { display: flex; flex-wrap: wrap; gap: .25rem; justify-content: flex-end; }
+/* قائمة أوامر الصف: زرار «⋮» واحد بدل 2-3 أزرار متراكمة — ارتفاع الصف يفضل 31-34px */
+.row-menu { position: relative; display: inline-block; }
+.row-menu summary { list-style: none; cursor: pointer; display: grid; place-items: center; min-width: 28px; min-height: 26px; border: 1px solid var(--border-strong); border-radius: 8px; color: var(--ink-2); font-size: 1rem; line-height: 1; }
+.row-menu summary::-webkit-details-marker { display: none; }
+.row-menu[open] summary { border-color: var(--brand); color: var(--brand-hover); }
+.row-menu-body { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 40; min-width: 12rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-md, 0 10px 24px #0f2d251f); padding: .35rem; display: grid; gap: .25rem; }
+.row-menu-body button { width: 100%; justify-content: flex-start; text-align: start; }
+/* QA: main table كانت overflow:hidden فبتخلي الجدول نفسه سكرول كونتينر، ورأس الليست الثابت كان بيلتصق
+   بالنسبة للجدول فبيظهر تحت الصف الأول. الليست لازم overflow:visible عشان الرأس يتثبت على الشاشة. */
+main table.lv-table { overflow: visible; }
+
+/* شريط أودو: قوايم الأقسام صف واحد أفقي جوه النافبار (عيب 5 ديسمبر: كانت بتتراص أعمدة فوق عنوان الصفحة وتغطي الفلاتر) */
+.o_main_navbar { display: flex; flex-wrap: nowrap; align-items: center; }
+.o_main_navbar .o_menu_sections { display: flex !important; flex-direction: row !important; align-items: center; flex-wrap: nowrap; min-width: 0; overflow: hidden; }
+.o_main_navbar .o_menu_sections > * { flex: 0 0 auto; white-space: nowrap; }
+
+/* موبايل (مواصفة أحمد 5 ديسمبر، بند 2): صف واحد — [الأقسام] + اسم القسم + [قائمة القسم].
+   ممنوع سكرول أفقي جوّه الشريط: اسم القسم بيتقص بنقاط، والقوايم كلها جوّه اللوحة. */
+@media (max-width: 900px) {
+  .shell-bar { flex-wrap: nowrap; height: var(--shell-bar-h); min-height: 46px; padding: 0 10px; gap: .45rem; }
+  .shell-section-name { flex: 1 1 auto; min-width: 0; border-inline-end: 0; padding-inline-end: 0; }
+  .shell-bar .shell-home { padding: 0 .45rem; }
+}
+/* mo-crumb-wrap: عنوان المسار بيلف بدل ما يتقص في نص الكلمة (#/expenses و#/reports على 390). */
+@media (max-width: 700px) {
+  .cp-crumbs { flex-wrap: wrap; row-gap: .15rem; }
+  .cp-crumbs .topbar-title strong { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
+}
+
+/* صفحة «قيد التنفيذ» (قرار أحمد 5 ديسمبر 2026): بند ظاهر في الشجرة لسه مش مبني */
+.wip-screen { max-width: 34rem; margin: 3rem auto; text-align: center; background: var(--surface); border: 1px dashed var(--border); border-radius: 14px; padding: 2rem 1.4rem; }
+.wip-screen h2 { margin: 0 0 .5rem; color: var(--brand); }
+.wip-screen p { margin: 0; color: var(--muted); font-weight: 600; }
+/* منسدلة «المزيد»: مجموعة منسدلة تحتها بعنوان صغير وولادها مباشرة (مفيش مستويين متداخلين) */
+.shell-drop-group { display: grid; gap: .1rem; }
+.shell-drop-title { padding: .45rem .6rem .1rem; font-size: .75rem; font-weight: 700; color: var(--muted); }
+.shell-drop-group button { padding-inline-start: 1.2rem; }
+
+/* ---------- الشاتر الموحد (قرار الأغلبية 5 ديسمبر 2026): عمود يمين فوق 1400px، وتحت الفورم تحت كده ---------- */
+.invoice-doc-layout { display: block; }
+.invoice-doc-layout > .invoice-chatter-col { margin-block-start: 1rem; }
+@media (min-width: 1401px) {
+  .invoice-doc-layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); align-items: start; gap: 1rem; }
+  /* في RTL أول مسار جريد على اليمين: الشاتر في المسار الأول والفورم في التاني، وترتيب الـDOM بيفضل الفورم الأول */
+  .invoice-doc-layout > .invoice-chatter-col { grid-column: 1; grid-row: 1; margin-block-start: 0; }
+  .invoice-doc-layout > .invoice-main-col { grid-column: 2; grid-row: 1; min-width: 0; }
+  .invoice-chatter-col .chatter { position: sticky; top: calc(var(--shell-bar-h) + .75rem); }
+}
+.chatter { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: .75rem; display: grid; gap: .6rem; }
+.chatter h4 { margin: 0; font-size: .95rem; }
+.chatter-composer { display: grid; gap: .5rem; }
+.chatter-tabs { display: flex; gap: .4rem; flex-wrap: wrap; }
+.chatter-tabs button { min-height: 32px; padding: .3rem .7rem; font-size: .82rem; }
+.chatter-field { display: grid; gap: .25rem; font-size: .82rem; color: var(--ink-2); }
+.chatter-field textarea { min-height: 76px; resize: vertical; }
+.chatter-actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.chatter-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; max-height: 60vh; overflow-y: auto; }
+.chatter-item { display: grid; gap: .15rem; padding-block-end: .5rem; border-block-end: 1px solid var(--border); font-size: .85rem; }
+.chatter-item:last-child { border-block-end: 0; padding-block-end: 0; }
+.chatter-item time { color: var(--muted); font-size: .75rem; }
+.chatter-note .chatter-body { background: #fff8dd; border-inline-start: 3px solid var(--gold, #d4a72c); padding-inline-start: .45rem; display: block; }
+.chatter-kind { font-size: .72rem; color: var(--muted); }

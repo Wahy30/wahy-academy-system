@@ -130,13 +130,12 @@ function StageLabels({ canEdit }: { canEdit: boolean }) {
       {resource.status === 'loading' && <LoadingState />}
       {resource.status === 'error' && <ErrorState message={resource.message} retry={reload} />}
       {resource.status === 'ready' && labels.length === 0 && <EmptyState message="مفيش مراحل متسجلة لسه." />}
-      {labels.length > 0 && <div className="screen-table-scroll"><table aria-label="أسماء المراحل">
+      {labels.length > 0 && <div className="screen-table-scroll"><table className="settings-labels-table" aria-label="أسماء المراحل">
         <thead>
           <tr>
             <th>المرحلة</th>
             <th>الاسم المعروض</th>
-            <th>الافتراضي</th>
-            <th />
+            <th>حفظ</th>
           </tr>
         </thead>
         <tbody>
@@ -146,8 +145,8 @@ function StageLabels({ canEdit }: { canEdit: boolean }) {
               <td>
                 <input aria-label={`الاسم المعروض لـ ${l.default_label}`} value={draft[l.key] ?? ''} maxLength={60} disabled={!canEdit || saving !== null} onChange={(e) => setDraft({ ...draft, [l.key]: e.target.value })} />
               </td>
-              <td className="hint">{l.default_label}{l.customized ? ' · معدَّل' : ''}</td>
               <td>
+                {l.customized && <span className="hint">معدَّل · الافتراضي: {l.default_label}</span>}{' '}
                 {canEdit && draft[l.key] !== undefined && draft[l.key] !== l.label && (
                   <button type="button" disabled={saving !== null || !draft[l.key]?.trim()} onClick={() => void save(l.key)}>
                     {saving === l.key ? 'بيتحفظ…' : 'حفظ'}

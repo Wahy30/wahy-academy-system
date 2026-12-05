@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+  <t t-name="wahy.ControlPanelHost">
+    <ControlPanel display="{adaptToScroll: false}">
+      <t t-set-slot="control-panel-create-button"><div class="wahy-odoo-action-slot" t-ref="actions"/></t>
+      <t t-set-slot="layout-actions"><div class="wahy-odoo-search" t-ref="search"/></t>
+      <t t-set-slot="control-panel-pager"><div class="wahy-odoo-pager" t-ref="pager"/></t>
+    </ControlPanel>
+  </t>
+  <t t-name="wahy.ControlPanelBreadcrumbs">
+    <div class="wahy-odoo-breadcrumbs">
+      <h2 t-foreach="props.breadcrumbs" t-as="breadcrumb" t-key="breadcrumb_index" t-esc="breadcrumb"/>
+      <t t-slot="breadcrumb-status-indicator"/>
+      <t t-slot="breadcrumb-additional-actions"/>
+    </div>
+  </t>
+  <t t-name="wahy.ControlPanelDropdown">
+    <details class="wahy-odoo-dropdown">
+      <summary t-att-aria-label="env.labels.view"><t t-slot="default"/></summary>
+      <div class="wahy-odoo-dropdown-menu"><t t-slot="content"/></div>
+    </details>
+  </t>
+  <t t-name="wahy.ControlPanelDropdownItem">
+    <button type="button" class="secondary" t-att-class="props.class" t-on-click="select"><t t-slot="default"/></button>
+  </t>
+</templates>

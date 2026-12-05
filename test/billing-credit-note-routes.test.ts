@@ -37,7 +37,7 @@ describe('credit note routes', () => {
     const allocation = (await env.DB.prepare('SELECT id FROM payment_allocations WHERE payment_id=?1').bind(paymentId).first<{ id: string }>())!.id;
     const facts = { payment_id: paymentId, amount: 300, currency: 'USD', reason_code: 'service_cancelled', allocations: [{ allocation_id: allocation, amount: 300 }], requester_user_id: 'u_admin' };
     const blocked = await req('POST', '/billing/refund-approvals', 'owner', { ...facts, idempotency_key: crypto.randomUUID() });
-    expect(blocked.status).toBe(409); expectErrorBody(blocked.json, 'conflict', 'refund blocked: confirmed invoice needs a credit note first', 'invalid_state');
+    expect(blocked.status).toBe(409); expectErrorBody(blocked.json, 'conflict', 'refund blocked: confirmed invoice needs a credit note first', 'refund_needs_credit_note');
     // Credit note: admin drafts, the same admin cannot confirm, the owner confirms.
     const note = await req('POST', '/billing/credit-notes', 'admin', { invoice_id: id, amount: 300, currency: 'USD', reason_code: 'service_cancelled', idempotency_key: crypto.randomUUID() });
     expect(note.status).toBe(200);

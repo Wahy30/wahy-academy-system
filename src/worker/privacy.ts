@@ -49,7 +49,7 @@ export const PRIVACY_REGISTRY: Record<string, TablePrivacy> = {
   period_locks: { owner: 'billing', personal: {}, appendOnly: true, other: ['id', 'period', 'created_at', 'created_by'] },
   journal_entries: { owner: 'billing', personal: {}, other: ['id', 'source_type', 'source_id', 'posting_kind', 'posting_date', 'currency', 'reversal_of', 'status', 'posted_at', 'created_at', 'created_by', 'updated_at'] },
   journal_lines: { owner: 'billing', personal: {}, appendOnly: true, other: ['id', 'entry_id', 'currency', 'account_id', 'category_version_id', 'debit', 'credit', 'reverses_line_id', 'created_at', 'created_by'] },
-  invoice_drafts: { owner: 'billing', personal: {}, other: ['id','family_id','root_id','parent_id','reference','period_start','period_end','due_date','currency','subtotal','discount_mode','discount_value','invoice_discount','discount_total','total','cap_bps','created_at','created_by','updated_at','standard_cap_bps','owner_override'] },
+  invoice_drafts: { owner: 'billing', personal: {}, other: ['id','family_id','root_id','parent_id','reference','period_start','period_end','due_date','invoice_date','currency','subtotal','discount_mode','discount_value','invoice_discount','discount_total','total','cap_bps','created_at','created_by','updated_at','standard_cap_bps','owner_override'] },
   invoice_draft_lines: { owner: 'billing', personal: {}, appendOnly: true, other: ['id','draft_id','subscription_id','currency','amount','discount_mode','discount_value','line_discount','invoice_discount','created_at','created_by'] },
   // 0142: ملاحظات داخلية على الفاتورة — نص موظفين، مش بيانات شخصية، وappend-only.
   invoice_notes: { owner: 'billing', personal: {}, appendOnly: true, other: ['id','invoice_id','body','created_at','created_by'] },
@@ -83,7 +83,15 @@ export const PRIVACY_REGISTRY: Record<string, TablePrivacy> = {
   credit_notes: { owner: 'billing', personal: {}, appendOnly: true, other: ['id','invoice_id','amount','currency','reason_code','journal','reference','idempotency_key_hash','created_at','created_by'] },
   credit_note_history: { owner: 'billing', personal: {}, appendOnly: true, other: ['id','note_id','version','status','debt_reduction','credit_amount','journal_id','created_at','created_by'] },
   credit_ledger: { owner: 'billing', personal: {}, appendOnly: true, other: ['id','source_type','source_id','origin_id','currency','amount','created_at','created_by'] },
-  invoices: { owner: 'billing', personal: {}, other: [...BASE, 'family_id', 'reference', 'journal', 'period_start', 'period_end', 'due_date', 'currency', 'subtotal', 'discount_total', 'total', 'status'] },
+  // لقطة اسم الأسرة على الفاتورة الصادرة: بيانات شخصية. عمود الحالة ميتاداتا عن الاسم فبيتصنّف معاه مش لوحده.
+  // المسح = تصفير الاسم عند نهاية مدة الاحتفاظ (إعداد في settings، مش رقم في الكود) أو عند الإخفاء؛
+  // والأرقام والمفاتيح والتواريخ بتفضل. الحارس: trigger invoices_family_name_anonymized_* (0158).
+  // لقطة اسم الأسرة على الفاتورة الصادرة: بيانات شخصية، لكنها متجمدة عند الإصدار ومحكومة بمدة الاحتفاظ (إعداد في settings)
+  // مش بمسار إخفاء الهوية — سطور الفواتير إثبات مالي ممنوع يتغير عند مسح الكارت (R3-09). الحجب وقت العرض من
+  // family_name_hides، والتصفير من مسار الاحتفاظ. الحارس: trigger invoices_family_name_anonymized_* (0158).
+  invoices: { owner: 'billing', personal: {}, other: [...BASE, 'family_id', 'reference', 'journal', 'period_start', 'period_end', 'due_date', 'invoice_date', 'currency', 'subtotal', 'discount_total', 'total', 'status', 'family_name_snapshot', 'family_name_state_snapshot'] },
+  // سجل إخفاء اسم الأسرة: append-only (مفيش تعديل ولا حذف)، ومفيهوش أعمدة شخصية — الأسرة والسبب والمعتمِد.
+  family_name_hides: { owner: 'billing', personal: {}, appendOnly: true, other: ['id', 'family_id', 'reason', 'approved_by', 'approved_at', 'state', 'created_at', 'created_by', 'updated_at', 'updated_by'] },
   invoice_issuances: { owner: 'billing', personal: {}, appendOnly: true, other: ['id', 'invoice_id', 'idempotency_key_hash', 'request_hash', 'created_at', 'created_by'] },
   invoice_lines: { owner: 'billing', personal: {}, other: [...BASE, 'invoice_id', 'subscription_id', 'currency', 'amount', 'discount_amount', 'kind'] },
   payment_posting_deferrals: { owner: 'billing', personal: {}, appendOnly: true, other: ['id','payment_id','journal_id','original_date','posting_date','reason_code','period_lock_action_id','created_at','created_by'] },
@@ -242,7 +250,7 @@ export const PRIVACY_REGISTRY: Record<string, TablePrivacy> = {
     other: [...BASE, 'family_id', 'kind', 'template_key', 'ref_id', 'dedupe_key', 'status', 'skip_reason', 'attempts', 'next_attempt_at', 'last_error', 'external_id', 'sent_at'],
   },
   portal_logins: { owner: 'portal', personal: {}, other: [...BASE, 'family_id', 'status', 'expires_at', 'sent_at', 'used_at', 'error', 'portal_auth_version'] },
-  portal_sessions: { owner: 'portal', personal: {}, other: [...BASE, 'family_id', 'token_hash', 'expires_at', 'revoked_at', 'portal_auth_version'] },
+  portal_sessions: { owner: 'portal', personal: {}, other: [...BASE, 'family_id', 'token_hash', 'expires_at', 'revoked_at', 'portal_auth_version', 'login_id'] },
   whatsapp_windows: {
     // cache مشتق من message_log (تواريخ بس).
     owner: 'conversations',

@@ -38,8 +38,13 @@ export const webhook: RouteHandler = async (c) => {
 };
 
 // ===== المحادثات =====
-export const inbox: RouteHandler = async (c) => c.json(await s.inbox(ctx(c), { view: c.req.query('view') }));
-export const thread: RouteHandler = async (c) => c.json(await s.thread(ctx(c), param(c, 'familyId')));
+// قرار الإدارة 5 ديسمبر 2026 (فحص QA للمحاسب): دور المحاسب مالوش صلاحية محادثات — الشاشة مخفية عنه، والـAPI بيرفض بنفس القاعدة.
+const denyAccountant = (c: C) => {
+  const p = c.var.auth?.principal;
+  if (p && p.kind === 'user' && p.role === 'accountant') throw new ApiError('forbidden', 'forbidden');
+};
+export const inbox: RouteHandler = async (c) => { denyAccountant(c); return c.json(await s.inbox(ctx(c), { view: c.req.query('view') })); };
+export const thread: RouteHandler = async (c) => { denyAccountant(c); return c.json(await s.thread(ctx(c), param(c, 'familyId'))); };
 export const send: RouteHandler = async (c) => c.json(await s.sendToFamily(ctx(c), param(c, 'familyId'), await readJsonObject(c.req.raw)), 202);
 
 // ===== القوالب =====

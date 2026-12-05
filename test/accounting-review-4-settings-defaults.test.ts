@@ -64,3 +64,10 @@ for(const [name,key,principal,cap,discount] of [['R3-16e',DISCOUNT_CAP_KEY,admin
     });
   });
 }
+
+// QA 5 ديسمبر (C3/V4): تاريخ استحقاق قبل بداية الفترة كان بيعدي المعاينة والحفظ.
+it('C3/V4: استحقاق قبل بداية الفترة بيترفض على السيرفر', () => {
+  const body = { family_id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', period_start: '2026-12-01', period_end: '2027-01-01', due_date: '2026-11-15', currency: 'USD', discount: { mode: 'amount', value: 0 }, lines: [{ subscription_id: '01ARZ3NDEKTSV4RRFFQ69G5FAW', currency: 'USD', amount: 1000, discount: { mode: 'amount', value: 0 } }] };
+  expect(() => normalizeDraft(body, 2000)).toThrow('invoice due date precedes the period start');
+  expect(normalizeDraft({ ...body, due_date: '2026-12-01' }, 2000)).toMatchObject({ due_date: '2026-12-01' });
+});

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorText, HttpError, type Me } from '../../../web/api';
+import { errorText, FORBIDDEN_TEXT, HttpError, type Me } from '../../../web/api';
 import { ErrorState, LoadingState, StatusBadge } from '../../../web/components';
 import { formatInstant } from '../../../web/format';
 import { useDirectory } from '../../../web/directory';
@@ -19,7 +19,7 @@ export function useConflictMutation(me:Me){
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;controller.current?.abort();controller.current=null;};},[]);
   const run=useCallback(async(row:LessonConflict,a:ConflictAction,sub?:ConflictSubscription,teachers:readonly Teacher[]=[]):Promise<ConflictResult|null>=>{
     if(!mounted.current||lock.current!=='idle')return null;
-    if(!canResolveConflict(me,row)||(a.action==='makeup'&&a.teacher_id!==undefined&&!canLoadConflictTeachers(me,row))){setMessage('مش مسموحلك بتنفيذ الإجراء ده.');return null;}
+    if(!canResolveConflict(me,row)||(a.action==='makeup'&&a.teacher_id!==undefined&&!canLoadConflictTeachers(me,row))){setMessage(FORBIDDEN_TEXT);return null;}
     const now=new Date(),request=conflictRequest(row,a,sub,teachers,now);
     if(!request){setMessage('راجع بيانات الحل.');return null;}
     let safeRow:LessonConflict;try{safeRow=parseConflict(row);}catch{setMessage('راجع بيانات التضارب.');return null;}

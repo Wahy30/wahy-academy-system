@@ -5,6 +5,8 @@ import { PAGES, type Page } from './access';
 export type PageArgs = { tab?: string; status?: string; basis?: string; draft?: string };
 export type RouteState = { page: Page; familyId?: string; args: PageArgs };
 const KNOWN = new Set<string>(PAGES.map((p) => p.key));
+/** روابط قديمة/خارجية بتوصل بصفحة مش موجودة بالاسم ده ← الصفحة الصح (QA 5 ديسمبر: /invoices → #/billing). */
+const ALIASES: Record<string, string> = { invoices: 'billing', payments: 'billing' };
 
 /** صفحة غير معروفة أو هاش فاضي ← null (الشل بيرجع للرئيسية). مفيش أي redirect خارجي: الهاش same-origin بالطبيعة. */
 export function parseHash(hash: string): RouteState | null {
@@ -12,7 +14,7 @@ export function parseHash(hash: string): RouteState | null {
   if (!h) return null;
   const [pathPart, queryPart] = h.split('?');
   const segs = (pathPart ?? '').split('/').filter(Boolean);
-  const page = segs[0] ?? '';
+  const page = ALIASES[segs[0] ?? ''] ?? segs[0] ?? '';
   if (!KNOWN.has(page)) return null;
   const args: PageArgs = {};
   const q = new URLSearchParams(queryPart ?? '');

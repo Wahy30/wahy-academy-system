@@ -190,8 +190,12 @@ describe('billing validation and opaque keys',()=>{
     const after=await snapshot();expect({...after,audit:before.audit}).toEqual(before);
     await clash(()=>post({...input,idempotency_key:key(2),txn_ref:input.txn_ref.toUpperCase()}),'payment conflicts with existing records');
   });
-  it.each(['2026-01-15T12:00:00Z','2026-01-15T12:00:00.000+00:00','2026-02-30T12:00:00.000Z','2026-01-15T24:00:00.000Z','2026-01-15T25:00:00.000Z','0099-01-15T12:00:00.000Z'])('rejects noncanonical paid_at %s',async paid_at=>{
-    const {body}=await fixture();await bad(()=>post({...body,paid_at}),'paid_at must be a valid UTC ISO instant');
+  // قرار أحمد 5 ديسمبر: بنقبل التاريخ لوحده وأي وقت كامل بمنطقة زمنية (بيتطبّع على ISO UTC).
+  it.each(['2026-01-15','2026-01-15T12:00:00Z','2026-01-15T12:00:00.000+00:00','2026-01-15T14:00:00.000+02:00'])('accepts paid_at %s',async paid_at=>{
+    const {body}=await fixture();expect((await post({...body,paid_at})).status).toBe(200);
+  });
+  it.each(['2026-02-30T12:00:00.000Z','2026-01-15T24:00:00.000Z','2026-01-15T25:00:00.000Z','2026-01-15T12:00','not-a-date','0099-01-15T12:00:00.000Z'])('rejects paid_at %s',async paid_at=>{
+    const {body}=await fixture();await bad(()=>post({...body,paid_at}),'paid_at must be YYYY-MM-DD or a full ISO instant');
   });
   it.each([{v:null},{v:{}},{v:'fake'},{v:[]}])('rejects invalid allocation collection %j',async({v})=>{
     const {body}=await fixture();await bad(()=>post({...body,allocations:v}),'expected 1–10 allocations');

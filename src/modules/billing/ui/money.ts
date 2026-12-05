@@ -7,7 +7,7 @@ export function parseMinor(input:string):number|null {
   return n>0n&&n<=BigInt(Number.MAX_SAFE_INTEGER)?Number(n):null;
 }
 export function moneyText(amount:unknown,currency:unknown):string {
-  if(typeof amount!=='number'||!Number.isSafeInteger(amount)||!validCurrency(currency))return 'غير متاح';
+  if(typeof amount!=='number'||!Number.isSafeInteger(amount)||!validCurrency(currency))return 'مش متاح';
   const n=BigInt(amount),abs=n<0n?-n:n,whole=new Intl.NumberFormat('en-US',{maximumFractionDigits:0}).format(abs/100n),fraction=new Intl.NumberFormat('en-US',{minimumIntegerDigits:2,useGrouping:false}).format(abs%100n);
   return (n<0n?'−':'')+whole+'.'+fraction+' '+currency;
 }

@@ -9,6 +9,7 @@ import entry from '../../../index.html?raw';
 import { me, own, family, stamp, start, side, response } from '../../modules/subscriptions/ui/__tests__/fixtures';
 import type { FamilySummary } from '../../modules/families/ui/client';
 import type { Trial } from '../../modules/trials/ui/validation';
+import { menuItem } from './shell-nav';
 
 // Vitest 4.1.12 disables CSS imports by default, including .css?raw. Read the real file in this Node-backed test.
 const css=readFileSync(new NodeURL('../styles.css',import.meta.url),'utf8');
@@ -35,7 +36,7 @@ function declaration(rules:CSSStyleRule[],selector:string,property:string){
 
 // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
 it.each([
-  ['الأسر والعملاء','الأسر'],
+  ['الأسر','الأسر'],
   ['التجارب','قائمة التجارب'],
   ['المدرسين','قائمة المدرسين'],
   // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
@@ -63,7 +64,7 @@ it.each([
   }));
   try{
     await act(async()=>root.render(<App/>));
-    const button=Array.from(host.querySelectorAll<HTMLButtonElement>('nav button')).find(b=>b.textContent===nav);
+    const button=await menuItem(host, nav, act);
     expect(button).toBeDefined();await act(async()=>button!.click());
     const table=Array.from(host.querySelectorAll('table')).find(t=>t.getAttribute('aria-label')===label);
     expect(table).toBeDefined();expect(table!.closest('[dir="rtl"]')).toBe(document.documentElement);
@@ -75,7 +76,7 @@ it.each([
     expect(declaration(base,'.screen-table-scroll table','min-width')).toBe('36rem');
     // At 16px/rem the desktop minimum is 576px. The opted-in mobile rule must override it.
     expect(wrap.classList.contains('mobile-cards')).toBe(true);
-    const rules=mobileRules(style.sheet!),prefix='.screen-table-scroll.mobile-cards';
+    const rules=mobileRules(style.sheet!),prefix='.screen-table-scroll:not(.no-cards)';
     expect(declaration(rules,prefix+' table','min-width')).toBe('0');
     expect(declaration(rules,prefix+' table','width')).toBe('100%');
     expect(declaration(rules,prefix+' tbody','grid-template-columns')).toBe('minmax(0, 1fr)');

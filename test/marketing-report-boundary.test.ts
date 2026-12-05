@@ -50,7 +50,11 @@ it('marketing sees aggregate reports and native ad spend, never detailed revenue
   expect(ads.status).toBe(200);
   expect(ads.json.rows).toEqual(expect.arrayContaining([expect.objectContaining({currency:'USD',spend:321}),expect.objectContaining({currency:'EGP',spend:654})]));
   expect(JSON.stringify(ads.json)).not.toMatch(/"(?:revenue|rate_per_hour|payroll_id|agreed_amount)"\s*:/);
-  // No exporter is registered in this base. A future exporter needs an explicit projection review.
-  expect(frt.routes.filter(({route})=>route.permission.startsWith('export.')||/(?:^|\/)exports?(?:\/|$)/.test(route.path))).toEqual([]);
+  // مراجعة التوقعات (4 Dec 2026): أول مُصدِّر في النظام هو تصدير دفتر الحركات — صلاحية `export.full` لوحدها،
+  // وبوابة قراءة الدفتر (gate X). التسويق ممنوع منه، وأي مُصدِّر جديد لازم مراجعة توقعات صريحة زي دي.
+  const exporters=frt.routes.filter(({route})=>route.permission.startsWith('export.')||/(?:^|\/)exports?(?:\/|$)/.test(route.path));
+  expect(exporters.map(({route})=>`${route.method} ${route.path} ${route.permission}`)).toEqual(['GET /billing/ledger/reports/export export.full']);
+  const exportTry=await req('GET','/billing/ledger/reports/export?kind=trial_balance&currency=USD&period_start=2026-01-01&period_end=2026-02-01&format=csv','marketing');
+  expect(exportTry.status).toBe(403);expect(exportTry.json.error.code).toBe('forbidden');
   expect(await snapshot()).toEqual(before);
 },120000);

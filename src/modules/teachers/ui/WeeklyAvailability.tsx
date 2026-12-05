@@ -15,7 +15,7 @@ export function WeeklyAvailability({profile,writable,busy,onSave,onDelete}:{prof
       <label>بداية الفترة<input required type="time" step={60} dir="ltr" value={editor.draft.start_local} onChange={e=>update('start_local',e.target.value)}/></label>
       <label>نهاية الفترة<input required type="text" dir="ltr" placeholder="HH:MM" maxLength={5} value={editor.draft.end_local} onChange={e=>update('end_local',e.target.value)}/></label>
       <label>المنطقة الزمنية<input required dir="ltr" maxLength={64} value={editor.draft.tz} readOnly={slots.some(s=>s.id!==editor.slot?.id)} onChange={e=>update('tz',e.target.value)}/></label>
-      <p className="hint">{editor.slot?'التعديل لسجل واحد فقط؛ تغيير الفترة لعبور نص الليل مش مدعوم.':'الفترة اللي بتعدي نص الليل بتتقسم تلقائيًا على يومين. اكتب 12:00 ص للإشارة لنهاية اليوم. في خانة «إلى» معناها بداية اليوم نفسه.'}</p>
+      <p className="hint">{editor.slot?'التعديل لفترة واحدة بس. تغيير الفترة لتعدّي نص الليل مش مدعوم.':'الفترة اللي بتعدي نص الليل بتتقسم تلقائيًا على يومين. اكتب 12:00 ص للإشارة لنهاية اليوم. في خانة «إلى» معناها بداية اليوم نفسه.'}</p>
     </fieldset><div className="screen-actions"><button type="submit" className="primary-action" disabled={busy}>حفظ الفترة</button><button type="button" className="link" disabled={busy} onClick={()=>setEditor(null)}>رجوع</button></div></form>}
     {writable&&remove&&<ConfirmDialog title="حذف فترة أوقات التدريس المتاحة" busy={busy} onCancel={()=>setRemove(null)} onConfirm={()=>onDelete(remove)} confirmLabel="تأكيد الحذف"><p>الحذف ممكن يترفض لو الفترة مرتبطة بتجارب أو حصص أو جداول محجوزة.</p></ConfirmDialog>}
   </section>;

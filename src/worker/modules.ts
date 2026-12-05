@@ -17,5 +17,6 @@ import { module as assistant } from '../modules/assistant/module';
 import { module as paylinks } from '../modules/paylinks/module';
 import { module as email } from '../modules/email/module';
 import { module as portal } from '../modules/portal/module';
+import { module as chatter } from '../modules/chatter/module';
 
-export const MODULES: ModuleImpl[] = [core, families, pipeline, teachers, trials, subscriptions, tasks, reports, meta, billing, conversations, assistant, paylinks, email, portal];
+export const MODULES: ModuleImpl[] = [core, families, pipeline, teachers, trials, subscriptions, tasks, reports, meta, billing, conversations, assistant, paylinks, email, portal, chatter];

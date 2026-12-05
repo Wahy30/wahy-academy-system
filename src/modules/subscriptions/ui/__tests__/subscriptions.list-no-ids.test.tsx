@@ -22,7 +22,8 @@ it('lessons list: mobile cards with labelled cells, readable button label, no id
   await act(async () => root.render(<LessonList me={me('sales')} data={{ rows: [lesson], limitReached: false }} labels={lessonLabels} onOpen={() => {}} />));
   expect(host.querySelector('.screen-table-scroll.mobile-cards')).not.toBeNull();
   const labels = [...host.querySelectorAll('tbody td')].map(td => td.getAttribute('data-label'));
-  expect(labels).toEqual(expect.arrayContaining(['الحصة', 'الأسرة', 'المدرس', 'القاهرة', 'توقيت الأسرة', 'الحالة']));
+  // قاعدة 4 Dec 2026: «القاهرة» و«توقيت الأسرة» اندمجوا في عمود «الوقت» واحد.
+  expect(labels).toEqual(expect.arrayContaining(['الحصة', 'الأسرة', 'المدرس', 'الوقت', 'الحالة']));
   const ulid = /\b[0-9A-HJKMNP-TV-Z]{26}\b/;
   for (const el of host.querySelectorAll('[title],[aria-label]')) { expect(el.getAttribute('title') ?? '').not.toMatch(ulid); expect(el.getAttribute('aria-label') ?? '').not.toMatch(ulid); }
 });

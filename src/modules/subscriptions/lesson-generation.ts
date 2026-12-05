@@ -65,7 +65,7 @@ export async function generate(
   let regenerated = 0;
   if (from <= last) {
     if (!(await db.prepare(BOOKABLE_TEACHER_SQL).bind(s.teacher_id).first())) {
-      if (o.strict) throw new BookingError('conflict', 'teacher is inactive or has no linked active teacher account', 'teacher_not_bookable');
+      if (o.strict) throw new BookingError('conflict', 'teacher is inactive or has no linked active teacher account', 'teacher_not_bookable', 'teacher_unavailable');
       return { created, conflicts, regenerated, until: null, blocked: true };
     }
     const [have, prior] = await db.batch([
@@ -104,7 +104,7 @@ export async function generate(
         const off = !avail.some(([x, y]) => x <= a && b <= y);
         if (tb || cb || off) {
           const reason: ConflictReason = tb && cb ? 'both_busy' : tb ? 'teacher_busy' : cb ? 'child_busy' : 'teacher_unavailable';
-          if (o.strict) throw new BookingError('conflict', `the lesson on ${d} ${reason === 'teacher_unavailable' ? "is outside the teacher's availability" : `collides with an existing booking (${reason})`}`, reason === 'teacher_unavailable' ? 'teacher_unavailable' : 'schedule_conflict');
+          if (o.strict) throw new BookingError('conflict', `the lesson on ${d} ${reason === 'teacher_unavailable' ? "is outside the teacher's availability" : `collides with an existing booking (${reason})`}`, reason === 'teacher_unavailable' ? 'teacher_unavailable' : 'schedule_conflict', reason === 'teacher_unavailable' ? 'teacher_unavailable' : undefined);
           if (prev?.status === 'open') continue; // متسجل ومهمته مفتوحة
           const cid = prev?.id ?? ulid();
           tx.run(

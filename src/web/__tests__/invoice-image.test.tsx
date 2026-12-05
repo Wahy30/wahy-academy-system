@@ -97,8 +97,8 @@ it('م219: a void invoice draws a «ملغاة»/Void chip in the header and wra
   expect(ar.some(d => d.t === '\u206616\u2069 أكتوبر \u20662024\u2069')).toBe(true);
   expect(ar.some(d => d.t === '16 أكتوبر 2024' || d.t === '\u206616 أكتوبر 2024\u2069')).toBe(false);
   // شيب الحالة بكلمة القوايم، وأسرة بلا اسم بتتكتب «أسرة بدون اسم» مش «غير متاح»
-  expect((await render({ status: 'paid', paid_amount: 6000, remaining: 0 }, 'ar')).some(d => d.t === 'مسددة بالكامل')).toBe(true);
-  const noFam = await render({ status: 'open', paid_amount: 0, remaining: 6000, family_name: null }, 'ar');
+  expect((await render({ status: 'paid', paid_amount: 6000, remaining: 0 }, 'ar')).some(d => d.t === 'مسددة')).toBe(true);
+  const noFam = await render({ status: 'open', paid_amount: 0, remaining: 6000, family_name: null, family_name_state: 'unnamed' }, 'ar');
   expect(noFam.some(d => d.t === 'أسرة بدون اسم')).toBe(true);
   expect(noFam.some(d => d.t === 'غير متاح')).toBe(false);
   const open = await render({ status: 'open', paid_amount: 0, remaining: 6000 }, 'ar');
@@ -120,7 +120,24 @@ it('logo_has_name: with a logo the header does not repeat the academy name; off 
   vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
-const stored = (o: Record<string, unknown>) => ({ id: '01JABCDEFGHJKMNPQRSTVW1234', period_start: '2027-02-01', period_end: '2027-03-01', due_date: '2027-02-10', currency: 'USD' as const, subtotal: 6000, discount_total: 0, total: 6000, family_name: 'Fictional Family', lines: [{ amount: 6000, discount_amount: 0, child_name: 'Child', package_key: 'm30_w2' }], ...o });
+it('terms: نقطة واحدة لكل بند على هامش بدايته، وسطور التكملة من غير نقطة', async () => {
+  const drawn: string[] = [];
+  const ctx = new Proxy({ measureText: (t: string) => ({ width: t.length * 40 }), fillText: (t: string) => { drawn.push(t); }, roundRect() {}, drawImage() {}, save() {}, restore() {}, translate() {}, scale() {}, beginPath() {}, fill() {}, stroke() {}, fillRect() {} } as Record<string, unknown>, { get: (t, k) => k in t ? t[k as string] : () => {}, set: (t, k, v) => { t[k as string] = v; return true; } });
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(cb => cb(new Blob(['x'])));
+  vi.stubGlobal('Path2D', class {});
+  for (const lang of ['ar', 'en'] as const) {
+    drawn.length = 0;
+    const model = buildInvoiceImageModel(facts, data, '01JABCDEFGHJKMNPQRSTVW1234', { lang, academy });
+    await renderInvoicePng(model, null);
+    const lines = drawn.filter(t => model.terms.items.some(i => t.trim().length > 3 && i.includes(t.trim())));
+    expect(model.terms.items.length).toBe(5);
+    expect(drawn.filter(t => t === '•').length).toBe(5);
+    expect(lines.length).toBeGreaterThan(5);
+  }
+  vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+const stored = (o: Record<string, unknown>) => ({ id: '01JABCDEFGHJKMNPQRSTVW1234', period_start: '2027-02-01', period_end: '2027-03-01', due_date: '2027-02-10', currency: 'USD' as const, subtotal: 6000, discount_total: 0, total: 6000, family_name: 'Fictional Family', family_name_state: 'named', lines: [{ amount: 6000, discount_amount: 0, child_name: 'Child', package_key: 'm30_w2' }], ...o });
 const NOW = new Date('2027-02-20T10:30:00Z');
 it('balance card: status is backed by the record, overdue is extra, void replaces the card, unknown balance blocks the export', () => {
   const b = (o: Record<string, unknown>, lang: 'en' | 'ar' = 'en') => buildStoredInvoiceModel(stored(o.status === 'void' ? o : { credit_applied: 0, credit_note_reduction: 0, ...o }) as never, {}, { lang, now: NOW });
@@ -206,7 +223,7 @@ it('erased names never print the raw marker on the invoice image model (stored o
     expect(m.family).toBe(hidden);
     expect(JSON.stringify(m)).not.toContain('[REDACTED]');
   }
-  const s = buildStoredInvoiceModel(stored({ family_name: '[REDACTED]', lines: [{ amount: 6000, discount_amount: 0, child_name: '[REDACTED]', package_key: 'm30_w2' }] }) as never, {}, { now: NOW });
+  const s = buildStoredInvoiceModel(stored({ family_name: '[REDACTED]', family_name_state: 'erased', lines: [{ amount: 6000, discount_amount: 0, child_name: '[REDACTED]', package_key: 'm30_w2' }] }) as never, {}, { now: NOW });
   expect(s.lines[0]!.label).toBe("Hidden at the owner's request");
   expect(s.family).toBe("Hidden at the owner's request");
   expect(JSON.stringify(s)).not.toContain('[REDACTED]');
@@ -218,11 +235,22 @@ it('م219: a family without a name reads «أسرة بدون اسم» / «Unname
   expect(buildInvoiceImageModel(facts, noName, '01JABCDEFGHJKMNPQRSTVW1234').family).toBe('Unnamed family');
   const blank = { ...data, family: { ...data.family, name: '   ' } } as unknown as FamilyData;
   expect(buildInvoiceImageModel(facts, blank, '01JABCDEFGHJKMNPQRSTVW1234', { lang: 'ar' }).family).toBe('أسرة بدون اسم');
-  expect(buildStoredInvoiceModel(stored({ family_name: null }) as never, {}, { lang: 'ar', now: NOW }).family).toBe('أسرة بدون اسم');
-  expect(buildStoredInvoiceModel(stored({ family_name: null }) as never, {}, { now: NOW }).family).toBe('Unnamed family');
+  expect(buildStoredInvoiceModel(stored({ family_name: null, family_name_state: 'unnamed' }) as never, {}, { lang: 'ar', now: NOW }).family).toBe('أسرة بدون اسم');
+  expect(buildStoredInvoiceModel(stored({ family_name: null, family_name_state: 'unnamed' }) as never, {}, { now: NOW }).family).toBe('Unnamed family');
   // الاسم المخزن «[REDACTED]» يفضل «مخفي بطلب صاحبه» — مش بيتقلب «بدون اسم»
-  expect(buildStoredInvoiceModel(stored({ family_name: '[REDACTED]' }) as never, {}, { lang: 'ar', now: NOW }).family).toBe('مخفي بطلب صاحبه');
+  expect(buildStoredInvoiceModel(stored({ family_name: '[REDACTED]', family_name_state: 'erased' }) as never, {}, { lang: 'ar', now: NOW }).family).toBe('مخفي بطلب صاحبه');
   // حقل الحالة من الـ API: مجهولة الهوية (erased) ≠ بلا اسم فعلًا (unnamed)
   expect(buildStoredInvoiceModel(stored({ family_name: null, family_name_state: 'erased' }) as never, {}, { lang: 'ar', now: NOW }).family).toBe('مخفي بطلب صاحبه');
   expect(buildStoredInvoiceModel(stored({ family_name: null, family_name_state: 'unnamed' }) as never, {}, { lang: 'ar', now: NOW }).family).toBe('أسرة بدون اسم');
+});
+
+it('fail closed: restricted, unknown, unrecognised or missing family state never produces a document and never writes substitute text', () => {
+  for (const st of ['restricted', 'unknown', 'weird', undefined, null]) {
+    expect(() => buildStoredInvoiceModel(stored({ family_name: null, family_name_state: st }) as never, {}, { lang: 'ar', now: NOW })).toThrow('family name unavailable');
+    expect(() => buildStoredInvoiceModel(stored({ family_name: 'Real Name', family_name_state: st }) as never, {}, { lang: 'en', now: NOW })).toThrow('family name unavailable');
+  }
+  const m = buildStoredInvoiceModel(stored({ lines: [{ amount: 6000, discount_amount: 0, child_name: null, package_key: 'm30_w2' }] }) as never, {}, { lang: 'ar', now: NOW });
+  expect(m.lines[0].label).toBe('طفل بدون اسم');
+  expect(buildStoredInvoiceModel(stored({ lines: [{ amount: 6000, discount_amount: 0, child_name: null, package_key: 'm30_w2' }] }) as never, {}, { now: NOW }).lines[0].label).toBe('Unnamed child');
+  expect(JSON.stringify(m)).not.toContain('غير متاح');
 });

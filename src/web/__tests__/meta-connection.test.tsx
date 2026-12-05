@@ -17,7 +17,7 @@ const me=(role:Role):Me=>({user:{id:'fictional-user',name:'اسم تجريبي',
 let host:HTMLDivElement,root:Root;
 beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);host=document.createElement('div');host.style.width='390px';document.body.append(host);root=createRoot(host);});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();});
-const button=(label:string)=>[...host.querySelectorAll<HTMLButtonElement>('button')].find(b=>b.textContent===label)!;
+const button=(label:string)=>[...host.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>('button, a.launcher-link')].find(b=>b.textContent===label)!;
 const click=async(label:string)=>{expect(button(label)).toBeDefined();await act(async()=>button(label).click());};
 function fill(){const a=host.querySelector<HTMLInputElement>('.meta-connection input[type=text]')!,t=host.querySelector<HTMLInputElement>('.meta-connection input[type=password]')!;a.value=account;t.value=fake;return {a,t};}
 it('save, test, refresh, replace and confirmed disconnect; token is write-only',async()=>{
@@ -31,10 +31,10 @@ it('save, test, refresh, replace and confirmed disconnect; token is write-only',
   });vi.stubGlobal('fetch',fetcher);await act(async()=>root.render(<MetaConnection/>));
   const {a,t}=fill();expect(t.type).toBe('password');await click('حفظ الربط');expect(a.value).toBe('');expect(t.value).toBe('');expect(host.textContent).not.toContain(fake);expect(host.innerHTML).not.toContain(fake);
   expect(requests).toContainEqual({url:path,method:'POST',body:{account_id:account,access_token:fake}});expect(button('استبدال بيانات الربط')).toBeDefined();
-  await click('اختبار الاتصال');expect(host.textContent).toContain('جاري اختبار الاتصال');expect(button('اختبار الاتصال').disabled).toBe(true);
-  state={configured:true,connection_status:'connected',pull_status:'ready'};await click('تحديث الحالة');expect(host.textContent).toContain('تم اختبار الاتصال');
+  await click('اختبار الاتصال');expect(host.textContent).toContain('جاري اختبار الاتصال');expect((button('اختبار الاتصال') as HTMLButtonElement).disabled).toBe(true);
+  state={configured:true,connection_status:'connected',pull_status:'ready'};await click('تحديث الحالة');expect(host.textContent).toContain('الاتصال اتختبر');
   fill();await click('استبدال بيانات الربط');expect(host.querySelector<HTMLInputElement>('input[type=password]')!.value).toBe('');
-  await click('فصل الربط');expect(requests.some(r=>r.method==='DELETE')).toBe(false);await click('تأكيد الفصل');expect(host.textContent).toContain('غير مربوط');
+  await click('فصل الربط');expect(requests.some(r=>r.method==='DELETE')).toBe(false);await click('تأكيد الفصل');expect(host.textContent).toContain('مش مربوط');
   expect(requests.filter(r=>r.method==='GET').every(r=>r.body===null)).toBe(true);
 });
 it('owner settings only; role or permission loss unmounts the credential form',async()=>{

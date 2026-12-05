@@ -4,6 +4,7 @@
 // - الدفع بيتأكد من PayPal نفسه (قراءة حالة الفاتورة عنده) — مش من redirect المتصفح. ساعتها بيطلع `paylink.paid`
 //   ووحدة billing بتعمل «طلب دفعة» مستني تأكيد الإدارة (الخيار A في Q32 — مراجعة بشرية). الوحدة دي مبتكتبش في جداول الفلوس.
 // - فاتورة اتدفعت يدوي أو اتلغت أو المتبقي اتغير ← اللينك بيتلغي عند PayPal تلقائي.
+import { REASON_TEXT } from '../../shared/reason-text';
 import { ApiError, type Authorization } from '../../contracts/api';
 import { productionOutboundOnly } from '../../integrations/outbound-guard';
 import type { EventHandler, HandlerCtx, HandlerTx, JobBatchResult, JobRecord, PeriodicHook, Tx } from '../../contracts/module';
@@ -121,7 +122,7 @@ export async function disconnect(ctx: Ctx, env: Env) {
 export async function queueTest(ctx: Ctx, env: Env) {
   await owner(ctx, true);
   const s = await readConnection(ctx.db);
-  if (!s?.secret_ciphertext) throw new ApiError('conflict', 'save the PayPal credentials first');
+  if (!s?.secret_ciphertext) throw new ApiError('conflict', REASON_TEXT.paylink_state, 'paylink_state');
   if (s.test_status === 'testing') return view(env, ctx.db, s);
   guardRevision(ctx.tx, s);
   const job = ctx.tx.enqueueJob(PAYLINK_TEST_JOB, { revision: s.revision });
@@ -206,14 +207,14 @@ function insertLink(tx: HandlerTx, i: { id: string; family_id: string; balance: 
 export async function createLink(ctx: Ctx, input: Record<string, unknown>) {
   if (Object.keys(input).some((k) => k !== 'invoice_id') || typeof input.invoice_id !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(input.invoice_id)) invalid('invoice_id required');
   const s = await readConnection(ctx.db);
-  if (!s?.enabled || !s.secret_ciphertext) throw new ApiError('conflict', 'PayPal payment links are not turned on in Settings');
+  if (!s?.enabled || !s.secret_ciphertext) throw new ApiError('conflict', REASON_TEXT.paylink_state, 'paylink_state');
   const i = await payableInvoice(ctx.db, input.invoice_id as string);
   if (!i) throw new ApiError('conflict', 'only an open USD invoice with a balance can get a payment link');
   await scopedFamily(ctx, i.family_id);
   const live = await ctx.db.prepare("SELECT 1 FROM payment_links WHERE invoice_id = ?1 AND status IN ('creating', 'open', 'cancelling')").bind(i.id).first();
-  if (live) throw new ApiError('conflict', 'this invoice already has a live payment link');
+  if (live) throw new ApiError('conflict', REASON_TEXT.paylink_state, 'paylink_state');
   const id = insertLink(ctx.tx, i, s.mode, ctx.now);
-  try { await ctx.tx.commit(); } catch (e) { if (/UNIQUE constraint failed: payment_links/.test(String(e))) throw new ApiError('conflict', 'this invoice already has a live payment link'); throw e; }
+  try { await ctx.tx.commit(); } catch (e) { if (/UNIQUE constraint failed: payment_links/.test(String(e))) throw new ApiError('conflict', REASON_TEXT.paylink_state, 'paylink_state'); throw e; }
   return ctx.db.prepare(`SELECT ${VIEW_COLS} FROM payment_links WHERE id = ?1`).bind(id).first<LinkView>();
 }
 
@@ -231,7 +232,7 @@ export async function cancelLink(ctx: Ctx, id: string) {
     await ctx.tx.commit();
     return ctx.db.prepare(`SELECT ${VIEW_COLS} FROM payment_links WHERE id = ?1`).bind(id).first<LinkView>();
   }
-  if (l.status !== 'open') throw new ApiError('conflict', 'only an open link can be cancelled');
+  if (l.status !== 'open') throw new ApiError('conflict', REASON_TEXT.paylink_state, 'paylink_state');
   markCancelling(ctx.tx, l, ctx.now, 'cancelled_by_staff');
   ctx.tx.enqueueJob(PAYLINK_CANCEL_JOB, {});
   await ctx.tx.commit();

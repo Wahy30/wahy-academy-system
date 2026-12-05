@@ -99,7 +99,7 @@ describe('pipeline sales guards',()=>{
     postAck=ack({history_id:'fictional-wrong'});await expect(moveCard(me('sales'),card(),moveBody(card(),'qualified','','')!,signal())).rejects.toMatchObject({code:'internal'});
   });
   it('blocks_move_for_anonymized_card',async()=>{
-    detail=family(true);await render('sales');await click('نقل بطاقة الأسرة');expect(host.textContent).toContain('بطاقة الأسرة غير متاح للتعديل');
+    detail=family(true);await render('sales');await click('نقل بطاقة الأسرة');expect(host.textContent).toContain('بطاقة الأسرة مش متاحة للتعديل');
     expect(button('تأكيد النقل')?.disabled).toBe(true);expect(host.querySelector('fieldset')?.disabled).toBe(true);expect(posts()).toHaveLength(0);
   });
   it('uses_only_catalog_reasons_for_terminal_move',async()=>{
@@ -119,7 +119,7 @@ describe('pipeline sales guards',()=>{
     serverFailure=true;await render('sales');await click('نقل بطاقة الأسرة');await choose('qualified');await click('تأكيد النقل');
     expect(posts()).toHaveLength(1);expect(button('نقل بطاقة الأسرة')?.disabled).toBe(true);expect(button('تحديث اللوحة')?.disabled).toBe(true);
     expect(requests('GET','/api/pipeline/board')).toHaveLength(1);
-    await click('مراجعة اللوحة من النظام');expect(requests('GET','/api/pipeline/board')).toHaveLength(2);
+    await click('مراجعة اللوحة من السيستم');expect(requests('GET','/api/pipeline/board')).toHaveLength(2);
     expect(posts()).toHaveLength(1);expect(button('نقل بطاقة الأسرة')?.disabled).toBe(false);
   });
   it('refreshes_after_conflict_without_replay',async()=>{

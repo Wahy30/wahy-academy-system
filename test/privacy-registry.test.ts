@@ -78,6 +78,10 @@ const FIXTURES: Record<string, (familyId: string, k: number) => [string, unknown
     "INSERT INTO old_chats(id,batch_id,external_id,family_id,phone_e164,parent_name,raw_text,created_at,updated_at) VALUES (?1,'old_chat_fx',?1,?2,'+12125550109','Fake Parent','Fake chat',?3,?3)",
     ['fake_chat_fx_'+k,f,nowIso()],
   ],
+  invoices: (f, k) => [
+    `INSERT INTO invoices (id, family_id, reference, period_start, period_end, due_date, currency, subtotal, discount_total, total, status, created_at, created_by, updated_at, family_name_snapshot, family_name_state_snapshot) VALUES (?1, ?2, NULL, '2026-01-01', '2026-02-01', '2026-01-05', 'USD', 1000, 0, 1000, 'open', ?3, 'user:u_admin', ?3, 'Fake Parent', 'named')`,
+    [`inv_fx_${k}`, f, nowIso()],
+  ],
   payment_requests: (f, k) => [
     "INSERT INTO payment_requests(id,family_id,amount,currency,paid_at,idempotency_key_hash,request_hash,status,created_at,created_by,updated_at) VALUES(?1,?2,100,'USD',?3,?4,?5,'pending',?3,'user:u_sales',?3)",
     ['pr_fx_'+k,f,nowIso(),k.toString(16).padStart(64,'0'),(k+100).toString(16).padStart(64,'0')],

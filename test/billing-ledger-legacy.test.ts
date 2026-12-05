@@ -8,6 +8,7 @@ import { TxImpl } from '../src/worker/tx';
 import { buildRuntime } from '../src/worker/registry';
 import { dispatchEvent } from '../src/worker/outbox';
 import { def,module } from '../src/modules/billing/module';
+import { module as chatterModule } from '../src/modules/chatter/module';
 import { issueInvoice } from '../src/modules/billing/invoice-issuance';
 import { record,type Ctx } from '../src/modules/billing/service';
 import { convertCurrency,recordOwnerDrawing,recordOwnerContribution,expectedEgp } from '../src/modules/billing/ledger-fx';
@@ -20,14 +21,14 @@ import { reversePayment } from '../src/modules/billing/payment-reversals';
 import { createInvoiceDraft } from '../src/modules/billing/invoice-drafts';
 import { confirmInvoiceDraft } from '../src/modules/billing/invoice-lifecycle';
 import { setFinancialSourceActive,reviseFinancialCategory } from '../src/modules/billing/ledger-catalog';
-import { reconcileLedger,backfillLedgerSource } from '../src/modules/billing/ledger-reconciliation';
+import { reconcileLedger,backfillLedgerSource,postMissingJournal } from '../src/modules/billing/ledger-reconciliation';
 import { changePeriodLock,readPeriodState } from '../src/modules/billing/ledger-periods';
 import { isPeriodLocked,postJournal } from '../src/modules/billing/ledger-posting';
 import { ulid } from '../src/shared/ulid';
 import { createCard,resetFamilies } from './support/families-harness';
 import { historicalDuplicateFixture } from './support/accounting-historical-journal-fixture';
 
-const rt=buildRuntime([module]),at='2026-01-15T22:30:00.000Z',now=new Date(at),day='2026-01-16';
+const rt=buildRuntime([module,chatterModule]),at='2026-01-15T22:30:00.000Z',now=new Date(at),day='2026-01-16';
 const owner:Principal={kind:'user',userId:'u_owner',role:'owner'},admin:Principal={kind:'user',userId:'u_admin',role:'admin'},sales:Principal={kind:'user',userId:'u_sales',role:'sales'};
 const TYPES=['invoice','payment','refund'] as const;
 type Source=(typeof TYPES)[number];
@@ -305,12 +306,18 @@ describe('Phase B mutation hardening — fictional fixtures, unconfirmed',()=>{
       await setFinancialSourceActive(ctx(),{source_type:type,active:false,expected_updated_at:s!.updated_at});
     };
     await disable('invoice');
-    const stable=await snapshot();await expect(backfill('invoice',f.invoice)).rejects.toMatchObject({code:'conflict',message:'legacy source disabled'});expect(await snapshot()).toEqual(stable);
+    const stable=await snapshot();await expect(backfill('invoice',f.invoice)).rejects.toMatchObject({code:'conflict',reasonCode:'ledger_source_switched_off',message:expect.stringContaining('الفواتير')});expect(await snapshot()).toEqual(stable);
     const real=env.DB,proxy=Object.create(real) as D1Database;proxy.prepare=real.prepare.bind(real);
     let settled:Awaited<ReturnType<typeof snapshot>>|undefined;
     proxy.batch=async stmts=>{await backfill('payment',f.payment);await disable('payment');settled=await snapshot();return real.batch(stmts);};
-    await expect(backfillLedgerSource(ctx(admin,proxy),{source_type:'payment',source_id:f.payment})).rejects.toMatchObject({code:'conflict',message:'legacy source disabled'});
+    await expect(backfillLedgerSource(ctx(admin,proxy),{source_type:'payment',source_id:f.payment})).rejects.toMatchObject({code:'conflict',reasonCode:'ledger_source_switched_off',message:expect.stringContaining('الدفعات')});
     expect(settled).toBeDefined();expect(await snapshot()).toEqual(settled);
+  });
+  it('the post-missing-journal path names the closed source in Arabic with the reason code',async()=>{
+    const f=await fixture();await enable('payment');
+    const s=await env.DB.prepare('SELECT updated_at FROM financial_source_types WHERE code=?1').bind('payment').first<{updated_at:string}>();
+    await setFinancialSourceActive(ctx(),{source_type:'payment',active:false,expected_updated_at:s!.updated_at});
+    await expect(postMissingJournal(ctx(),{source_type:'payment',source_id:f.payment,reason:'تجربة المصدر المقفول'})).rejects.toMatchObject({code:'conflict',reasonCode:'ledger_source_switched_off',message:expect.stringContaining('الدفعات')});
   });
   it('rejects a still-valid legacy source whose accounting facts changed just before commit',async()=>{
     const f=await fixture('USD',true);await enable('invoice');const real=env.DB,proxy=Object.create(real) as D1Database;proxy.prepare=real.prepare.bind(real);
@@ -432,9 +439,10 @@ describe('M8/M9/M10 gateway fee, opening balances, internal transfers',()=>{
   it('every treasury posting is refused while its source is switched off (production gate)',async()=>{
     await run("UPDATE financial_source_types SET active=0 WHERE code IN ('opening_balance','account_transfer','gateway_fee')");
     const bank=(await env.DB.prepare("SELECT id FROM ledger_accounts WHERE code='bank'").first<{id:string}>())!.id;
-    await expect(setOpeningBalance(ctx(owner),{account_id:bank,currency:'EGP',amount:5})).rejects.toThrow(/switched off/);
-    await expect(transferBetweenAccounts(ctx(admin),{transfer_id:ulid(),from_account_id:bank,to_account_id:bank,currency:'EGP',amount:5,posting_date:'2026-01-10'})).rejects.toThrow(/switched off/);
-    await expect(recordGatewayFee(ctx(admin),{payment_id:ulid(),amount:5})).rejects.toThrow(/switched off/);
+    await expect(setOpeningBalance(ctx(owner),{account_id:bank,currency:'EGP',amount:5})).rejects.toThrow(/مقفول/);
+    // قاعدة أحمد في رسائل الخطأ: عربي، بيسمّي المصدر، ومعه سبب مسجّل — مفيش رد إنجليزي خام ولا رسالة صامتة.
+    await expect(transferBetweenAccounts(ctx(admin),{transfer_id:ulid(),from_account_id:bank,to_account_id:bank,currency:'EGP',amount:5,posting_date:'2026-01-10'})).rejects.toMatchObject({code:'conflict',reasonCode:'ledger_source_switched_off',message:expect.stringContaining('تحويل بين حسابين')});
+    await expect(recordGatewayFee(ctx(admin),{payment_id:ulid(),amount:5})).rejects.toThrow(/مقفول/);
   });
   const bal=async(id:string,cur='EGP')=>(await env.DB.prepare("SELECT COALESCE(SUM(l.debit-l.credit),0) AS b FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE l.account_id=?1 AND e.status='posted' AND l.currency=?2").bind(id,cur).first<{b:number}>())!.b;
   const acct=async(code:string)=>(await env.DB.prepare('SELECT id FROM ledger_accounts WHERE code=?1').bind(code).first<{id:string}>())!.id;
@@ -599,14 +607,14 @@ describe('M32 FX conversion and M33 owner current account',()=>{
   });
   it('invalid ledger fields names the unknown or missing field',async()=>{
     const { fields } = await import('../src/modules/billing/ledger-common');
-    expect(()=>fields({transaction_id:'x',bogus:1},['transaction_id','account_id'])).toThrow(/unknown field bogus/);
-    expect(()=>fields({transaction_id:'x'},['transaction_id','account_id'])).toThrow(/missing field account_id/);
+    expect(()=>fields({transaction_id:'x',bogus:1},['transaction_id','account_id'])).toThrow(/بيانات مش متوقعة/);
+    try{fields({transaction_id:'x'},['transaction_id','account_id']);}catch(e){expect((e as {field?:string}).field).toBe('account_id');expect((e as {reasonCode?:string}).reasonCode).toBe('field_required');}
   });
   it('is refused while the sources are switched off (production gate)',async()=>{
     await run("UPDATE financial_source_types SET active=0 WHERE code IN ('fx_conversion','owner_drawing','owner_contribution')");
     const cash=await acct('cash');
-    await expect(recordOwnerDrawing(ctx(owner),{transaction_id:ulid(),account_id:cash,currency:'EGP',amount:1,posting_date:'2026-01-10'})).rejects.toThrow(/switched off/);
-    await expect(convertCurrency(ctx(admin),{conversion_id:ulid(),usd_account_id:cash,egp_account_id:await acct('bank'),usd_amount:1,egp_amount:1,posting_date:'2026-01-10'})).rejects.toThrow(/switched off/);
+    await expect(recordOwnerDrawing(ctx(owner),{transaction_id:ulid(),account_id:cash,currency:'EGP',amount:1,posting_date:'2026-01-10'})).rejects.toThrow(/مقفول/);
+    await expect(convertCurrency(ctx(admin),{conversion_id:ulid(),usd_account_id:cash,egp_account_id:await acct('bank'),usd_amount:1,egp_amount:1,posting_date:'2026-01-10'})).rejects.toThrow(/مقفول/);
   });
 });
 
@@ -730,6 +738,12 @@ describe('Codex PR #24 review fixes',()=>{
   const putRate=(d:string,n:number)=>createExchangeRate(ctx(owner),{from_currency:'USD',to_currency:'EGP',effective_date:d,rate_scaled:n,confirm_large_change:true,source:'manual_cbe',reference:'سعر مرجعي للاختبار',idempotency_key:key()});
   const conv=(cid:string,egp:number)=>convertCurrency(ctx(admin),{conversion_id:cid,usd_account_id:'la_cash',egp_account_id:'la_bank',usd_amount:10000,egp_amount:egp,posting_date:'2026-01-10'});
   beforeEach(async()=>{await enable('fx_conversion');});
+  // عيب 1030 (5 ديسمبر): التحويل مايخرجش من حساب «تحت التحصيل لدى البوابات» — ده كان بيخلي 1030 دائن بلا أي مدين.
+  it('refuses the gateway clearing account as a conversion side',async()=>{
+    await putRate('2026-01-01',48_500_000);
+    await expect(convertCurrency(ctx(admin),{conversion_id:ulid(),usd_account_id:'la_gateway',egp_account_id:'la_bank',usd_amount:100,egp_amount:4800,posting_date:'2026-01-10'})).rejects.toThrow(/gateway clearing/);
+    await expect(convertCurrency(ctx(admin),{conversion_id:ulid(),usd_account_id:'la_cash',egp_account_id:'la_gateway',usd_amount:100,egp_amount:4800,posting_date:'2026-01-10'})).rejects.toThrow(/gateway clearing/);
+  });
   it('replays a conversion with its original reference rate even after a newer rate exists',async()=>{
     await putRate('2026-01-01',48_500_000);
     const cid=ulid(),first=await conv(cid,485000);

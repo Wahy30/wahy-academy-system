@@ -14,7 +14,7 @@ const funnel=(from:string,to:string,basis='event_date',available=true)=>({...met
 const ratios={converted_per_attended:{numerator:4,denominator:9,percent:44.44,small_sample:true},converted_per_new_conversation_stage:{numerator:4,denominator:30,percent:13.33,small_sample:false}};
 const hours={...meta,month:'2026-10',added_hours:10,stopped_hours:3,closing_hours:50,hours_churn_percent:6,changes_count:2};
 const reasons=(month:string,previous:string)=>({...meta,month,previous_month:previous,samples:{current:s(2),previous:s(1)},reasons:[{stop_reason_key:'price',count:2,hours:3,small_sample:true,previous_count:1,previous_hours:1,previous_small_sample:true,count_delta:1,hours_delta:2}]});
-const health={...meta,as_of:'2026-11-29T10:00:00.000Z',today:'2026-11-29',cron:{every5m:{status:'ok',at:'2026-11-29T09:58:00.000Z',last_success_at:'2026-11-29T09:58:00.000Z',duration_ms:20,last_success_age_ms:120000,threshold_ms:7200000,stale:false},daily:{status:'stale',at:'2026-11-27T01:00:00.000Z',last_success_at:'2026-11-27T01:00:00.000Z',duration_ms:900,last_success_age_ms:205200000,threshold_ms:93600000,stale:true}},events:{status:'failed',failed_count:2,retryable_failed_count:1,max_attempts:5},jobs:{status:'ok',queued_count:0,running_count:0,failed_count:0,backlog_count:0,backlog_status:'ok',failed_status:'ok'},daily_stats:{status:'ok',window:'current_month_to_date',window_days:29,metrics:[{metric_key:'a',last_stat_date:'2026-11-29',source_current:true,status:'ok'}]},system_alerts:{status:'unknown',open_count:3}};
+const health={...meta,as_of:'2026-11-29T10:00:00.000Z',today:'2026-11-29',cron:{every5m:{status:'ok',at:'2026-11-29T09:58:00.000Z',last_success_at:'2026-11-29T09:58:00.000Z',duration_ms:20,last_success_age_ms:120000,threshold_ms:7200000,stale:false},daily:{status:'stale',at:'2026-11-27T01:00:00.000Z',last_success_at:'2026-11-27T01:00:00.000Z',duration_ms:900,last_success_age_ms:205200000,threshold_ms:93600000,stale:true}},events:{status:'failed',failed_count:2,retryable_failed_count:1,max_attempts:5},jobs:{status:'ok',queued_count:0,running_count:0,failed_count:0,backlog_count:0,backlog_status:'ok',failed_status:'ok'},daily_stats:{status:'ok',window:'current_month_to_date',window_days:29,metrics:[{metric_key:'a',last_stat_date:'2026-11-29',source_current:true,status:'ok'}]},system_alerts:{status:'stale',open_count:3,due_today:2,overdue:1,planned:0,undated:0,due_total:3}};
 function backend(url:string){
   const u=new URL(url,'https://fictional.invalid'),q=u.searchParams;
   if(u.pathname==='/api/reports/funnel')return response(funnel(q.get('from')!,q.get('to')!,q.get('basis')??'event_date',q.get('basis')!=='first_conversation'||q.get('from')!=='2026-01-01'));
@@ -42,7 +42,9 @@ describe('weekly, monthly and system health screens',()=>{
     vi.stubGlobal('fetch',vi.fn(async(url:string)=>backend(url)));
     await act(async()=>root.render(<Reports me={me(role)}/>));
     const tab=(label:string)=>Array.from(host.querySelectorAll<HTMLButtonElement>('.reports-tabs button')).find(b=>b.textContent===label);
-    await act(async()=>tab('التقرير الأسبوعي')!.click());expect(host.textContent).toContain('44.44');
+    await act(async()=>tab('التقرير الأسبوعي')!.click());
+    // QA 4 Dec 2026: نسبة على عينة صغيرة (small_sample) مبقتش تتعرض كرقم — بتتكتب «عينة صغيرة جداً».
+    expect(host.textContent).toContain('عينة صغيرة جداً');expect(host.textContent).not.toContain('44.44');expect(host.textContent).toContain('13.33');
     await act(async()=>tab('تقرير المالك الشهري')!.click());expect(host.textContent).toContain('السعر');expect(host.textContent).toContain('عدد التغييرات');
     const w=await loadWeekly(me(role),signal());expect(w.current.funnel.converted).toBe(4);
     const m=await loadMonthly(me(role),'2026-10',signal());expect(m.current.hours?.changes).toBe(2);expect(m.previous.hours).toBeNull();expect(m.stopReasons?.reasons[0]?.key).toBe('price');

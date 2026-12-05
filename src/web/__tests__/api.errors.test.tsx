@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe('fixed API errors', () => {
   it('maps_all_contract_error_codes', () => {
     const messages = [
-      [401, 'unauthorized', 'البيانات غلط أو الجلسة انتهت.'], [403, 'forbidden', 'مش مسموحلك بتنفيذ الإجراء ده.'], [403, 'csrf', 'الطلب غير مسموح. حدّث الصفحة.'],
+      [401, 'unauthorized', 'البيانات غلط أو الجلسة انتهت.'], [403, 'forbidden', 'حسابك ملوش صلاحية يعمل الإجراء ده. كلّم المالك أو المحاسب المسؤول.'], [403, 'csrf', 'الطلب غير مسموح. حدّث الصفحة.'],
       [404, 'not_found', 'البيانات المطلوبة مش متاحة.'], [400, 'validation', 'فيه بيانات ناقصة أو مش صح. راجع الخانات المعلّمة.'], [409, 'conflict', 'البيانات اتغيّرت من وقت ما فتحت الصفحة. حدّثها وراجع التغيير قبل ما تأكّد تاني.'],
       [429, 'rate_limited', 'محاولات كتير. جرّب بعد شوية.'], [500, 'internal', 'حصل خطأ مش متوقع. اتأكد إن العملية ما اتسجلتش قبل ما تحاول تاني، ولو بتتكرر كلّم الإدارة.'],
     ] as const;
@@ -23,7 +23,15 @@ describe('fixed API errors', () => {
     const e = await api('POST', '/x', {}, undefined, map).catch(x => x);
     expect(errorText(e)).toBe('مينفعش تلغي الفاتورة دي بنفسك');
     vi.stubGlobal('fetch', vi.fn(async () => response({ error: { code: 'forbidden', message: SECRET } }, 403)));
-    expect(errorText(await api('POST', '/x', {}, undefined, map).catch(x => x))).toBe('مش مسموحلك بتنفيذ الإجراء ده.');
+    expect(errorText(await api('POST', '/x', {}, undefined, map).catch(x => x))).toBe('حسابك ملوش صلاحية يعمل الإجراء ده. كلّم المالك أو المحاسب المسؤول.');
+  });
+  // E-3 (جرد رسائل الخطأ §6): 403 كان بيبلع النص العربي المكتوب في المسار. النص العربي بيظهر، والإنجليزي لأ.
+  it('shows_the_written_arabic_403_text_and_hides_english_internal_text', async () => {
+    const written = 'الإرجاع لمسودة للمالك أو أمين الحسابات بس.';
+    vi.stubGlobal('fetch', vi.fn(async () => response({ error: { code: 'forbidden', message: written } }, 403)));
+    expect(errorText(await api('POST', '/x', {}).catch(x => x))).toBe(written);
+    vi.stubGlobal('fetch', vi.fn(async () => response({ error: { code: 'forbidden', message: SECRET } }, 403)));
+    expect(errorText(await api('POST', '/x', {}).catch(x => x))).toBe('حسابك ملوش صلاحية يعمل الإجراء ده. كلّم المالك أو المحاسب المسؤول.');
   });
   it('never_displays_raw_validation_message', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => response({ error: { code: 'validation', message: SECRET } }, 400)));

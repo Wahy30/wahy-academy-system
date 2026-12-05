@@ -41,10 +41,10 @@ async function job(status:string,deleted=false){
     VALUES(?1,'FAKE_PRIVATE_JOB_TYPE',?2,'{}','FAKE_PRIVATE_CURSOR','FAKE_PRIVATE_JOB_ERROR',?3,?3,?4)`)
     .bind(ulid(),status,now.toISOString(),deleted?now.toISOString():null).run();
 }
-async function alert(status:string,deleted=false,assignee=DEFAULT_SYSTEM_ALERT_ASSIGNEE,type='system_alert'){
+async function alert(status:string,deleted=false,assignee=DEFAULT_SYSTEM_ALERT_ASSIGNEE,type='system_alert',dueAt=now.toISOString()){
   await env.DB.prepare(`INSERT INTO tasks(id,scope,type_key,title,due_at,assignee_id,status,dedupe_key,created_at,updated_at,deleted_at)
     VALUES(?1,'system',?2,'FAKE_PRIVATE_TITLE',?3,?4,?5,?6,?3,?3,?7)`)
-    .bind(ulid(),type,now.toISOString(),assignee,status,'FAKE_PRIVATE_KEY:'+ulid(),deleted?now.toISOString():null).run();
+    .bind(ulid(),type,dueAt,assignee,status,'FAKE_PRIVATE_KEY:'+ulid(),deleted?now.toISOString():null).run();
 }
 
 beforeEach(async()=>{
@@ -151,11 +151,26 @@ describe('T10-07 system health dashboard',()=>{
     expect((await read()).jobs).toMatchObject({status:'unknown',backlog_count:1,failed_count:0,backlog_status:'unknown',failed_status:'ok'});
   });
 
+  // QA 4 Dec 2026: مهمة قيد التشغيل لوحدها (طابور فاضي) = سليم، مش «غير معروف».
+  it('a job that is only running is not a backlog',async()=>{
+    await job('running');
+    expect((await read()).jobs).toMatchObject({status:'ok',queued_count:0,running_count:1,failed_count:0,backlog_status:'ok',failed_status:'ok'});
+  });
+
   it('counts open system alerts including reassignment, not completed or deleted tasks',async()=>{
     await alert('open');await alert('open',false,'u_admin');
     await alert('done');await alert('cancelled');await alert('open',true);
     await alert('open',false,'u_admin','next_step');
-    expect((await read()).system_alerts).toMatchObject({status:'unknown',open_count:2});
+    // قرار 4 Dec 2026 (Odoo): الحالة من تاريخ الاستحقاق بتوقيت القاهرة — مستحق النهارده أو متأخر = «يحتاج انتباه».
+    expect((await read()).system_alerts).toMatchObject({status:'stale',open_count:2,due_today:2,overdue:0,planned:0,due_total:2});
+  });
+
+  it('an alert due tomorrow is planned (still healthy); one due yesterday is overdue (needs attention)',async()=>{
+    const tomorrow=new Date(now.getTime()+36e5*24).toISOString(), yesterday=new Date(now.getTime()-36e5*24).toISOString();
+    await alert('open',false,DEFAULT_SYSTEM_ALERT_ASSIGNEE,'system_alert',tomorrow);
+    expect((await read()).system_alerts).toMatchObject({status:'ok',planned:1,due_today:0,overdue:0,due_total:0});
+    await alert('open',false,DEFAULT_SYSTEM_ALERT_ASSIGNEE,'system_alert',yesterday);
+    expect((await read()).system_alerts).toMatchObject({status:'stale',planned:1,overdue:1,due_total:1});
   });
 
   it('reports old stat dates and a current-date cell with an obsolete source version',async()=>{

@@ -29,25 +29,58 @@ export async function paymentView(db:D1Database,p:PaymentRow):Promise<PaymentVie
   const posted=await db.prepare("SELECT 1 FROM journal_entries WHERE source_type='payment' AND source_id=?1 AND status='posted' LIMIT 1").bind(p.id).first();
   return {payment_id:p.id,reference:p.reference??null,amount:p.amount,currency:p.currency,allocations,...(posted?{}:{ledger_warning:PAYMENT_WITHOUT_JOURNAL_WARNING})};
 }
-export async function listRows(db:D1Database,kind:'invoices'|'payments',family:string|null,cursor:string,limit:number,status:string|null=null,ref:string|null=null){
+const CHAIN_ROOT_COL=(alias:string)=>`(SELECT dd.root_id FROM invoice_drafts dd JOIN invoice_draft_history hh ON hh.draft_id=dd.id AND hh.status='confirmed' WHERE hh.invoice_id=${alias}.id)`;
+// الفلتر المشترك بين القايمة والعدّ: نفس الشرط بالحرف، عشان «1-80 / الإجمالي» يتحسب على نفس الفلاتر بالظبط.
+// بحث نصي على السيرفر (q): رقم الفاتورة أو اسم الأسرة المسجّل وقت الإصدار. بيدخل في نفس الفلتر
+// عشان العدّاد والندّافة يتحسبوا على نفس الشرط (عيب QA 5 ديسمبر: البحث كان بيفلتر الصفوف محليًا).
+const likePattern=(v:string)=>'%'+v.replace(/[%_\\]/g,' ')+'%';
+function listFilter(kind:'invoices'|'payments',family:string|null,status:string|null,ref:string|null,offset:number,review:string|null=null,q:string|null=null){
+  const binds:string[]=[];
+  let sql='i.deleted_at IS NULL';
+  if(q!==null&&q!==''){binds.push(likePattern(q));sql+=' AND (i.reference LIKE ?'+(offset+binds.length)+(kind==='invoices'?" OR i.family_name_snapshot LIKE ?"+(offset+binds.length):'')+')';}
+  if(family!==null){binds.push(family);sql+=' AND i.family_id=?'+(offset+binds.length);}
+  if(status!==null){binds.push(status);sql+=' AND i.status=?'+(offset+binds.length);}
+  if(ref!==null){binds.push(ref);sql+=' AND i.reference=?'+(offset+binds.length);}
+  // فلتر «مراجعة مطلوبة» (QA المحاسب 5 ديسمبر): الفواتير الصادرة اللي لسه من غير علامة «تمت المراجعة». الملغاة مستثناة.
+  if(review==='required')sql+=" AND i.status<>'void' AND NOT EXISTS(SELECT 1 FROM invoice_reviews rv WHERE rv.invoice_id=i.id)";
+  // أحمد 6:54 م: الأصلية الملغاة بالرجوع لمسودة ما تظهرش في القايمة كعنصر منفصل — بس بشرط وجود حامل حي للسلسلة (مسودة بديلة مفتوحة أو فاتورة معاد إصدارها)، وإلا بتفضل ظاهرة عشان مفيش صف يختفي من غير طريق. الأصلية توصلها من شاشة المسودة ومن سجل التغييرات.
+  // فلتر «ملغاة» صريح بيعرض الأصلية الملغاة كمان (بعلامة في الشاشة)، عشان مفيش فاتورة تختفي من غير طريق.
+  const hideReturned=kind==='invoices'&&status!=='void'?" AND (i.status<>'void' OR NOT EXISTS(SELECT 1 FROM invoice_draft_history hr JOIN invoice_drafts dr ON dr.id=hr.draft_id WHERE hr.status='returned' AND dr.root_id="+CHAIN_ROOT_COL('i')+") OR (NOT EXISTS(SELECT 1 FROM invoice_drafts dl JOIN invoice_draft_state sl ON sl.draft_id=dl.id AND sl.status='draft' WHERE dl.root_id="+CHAIN_ROOT_COL('i')+") AND NOT EXISTS(SELECT 1 FROM invoice_draft_history cl JOIN invoice_drafts dcl ON dcl.id=cl.draft_id JOIN invoices i2 ON i2.id=cl.invoice_id AND i2.status<>'void' AND i2.deleted_at IS NULL WHERE cl.status='confirmed' AND cl.invoice_id<>i.id AND dcl.root_id="+CHAIN_ROOT_COL('i')+")))":'';
+  if(kind==='invoices'&&status!=='void')sql+=hideReturned;
+  return {sql,binds};
+}
+/** عدّ الصفوف على نفس فلاتر القايمة (من غير cursor/limit) — للندّافة «1-80 / الإجمالي». */
+export async function countRows(db:D1Database,kind:'invoices'|'payments',family:string|null,status:string|null=null,ref:string|null=null,review:string|null=null,q:string|null=null){
+  const f=listFilter(kind,family,status,ref,0,review,q);
+  const row=await db.prepare('SELECT COUNT(*) AS n FROM '+kind+' i WHERE '+f.sql).bind(...f.binds).first<{n:number}>();
+  return Number(row?.n??0);
+}
+/** الفواتير «المستقبلية»: فترتها بعد شهر ترحيل قيد الإصدار — نفس قاعدة كشف الحساب (قرار 5 ديسمبر).
+ *  الإجمالي لكل عملة على نفس فلاتر القايمة، عشان السطر يطابق اللي المستخدم شايفه مش الصفحة المحمّلة. */
+export async function futureInvoiceTotals(db:D1Database,family:string|null,status:string|null=null,ref:string|null=null,review:string|null=null,q:string|null=null){
+  const f=listFilter('invoices',family,status,ref,0,review,q);
+  const rows=await db.prepare(`SELECT i.currency AS currency,COUNT(*) AS n,COALESCE(SUM(i.total),0) AS total FROM invoices i WHERE ${f.sql}
+    AND i.status<>'void' AND substr(i.period_start,1,7)>(SELECT substr(MIN(j.posting_date),1,7) FROM journal_entries j
+      WHERE j.source_type='invoice' AND j.source_id=i.id AND j.posting_kind='issue' AND j.status='posted')
+    GROUP BY i.currency`).bind(...f.binds).all<{currency:string;n:number;total:number}>();
+  return rows.results.map(r=>({currency:r.currency,count:Number(r.n),total:Number(r.total)}));
+}
+export async function listRows(db:D1Database,kind:'invoices'|'payments',family:string|null,cursor:string,limit:number,status:string|null=null,ref:string|null=null,review:string|null=null,q:string|null=null){
   // Invoices carry the settled amount (same ALLOCATED as the payment guards) so screens can show what is still due.
   // FIN-47: القايمة بترجع النقدي والمسدد منفصلين. قبل كده كانت بترجع المسدد باسم paid_amount، فأي عميل جديد كان هياخد ٧٠
   // لمكان ٣٠ في نفس الفاتورة اللي صورة الفاتورة بتقول عليها ٣٠ نقدي.
-  const CHAIN_ROOT_COL=(alias:string)=>`(SELECT dd.root_id FROM invoice_drafts dd JOIN invoice_draft_history hh ON hh.draft_id=dd.id AND hh.status='confirmed' WHERE hh.invoice_id=${alias}.id)`;
   // أول فاتورة مؤكدة في السلسلة: لما تختلف عن الصف نفسه يبقى الصف ده بديل معاد إصدارها والشاشة بتوصّل منه للأصلية الملغاة (0137).
   const ORIGIN=kind==='invoices'?",(SELECT c2.invoice_id FROM invoice_draft_history c2 JOIN invoice_drafts d2 ON d2.id=c2.draft_id WHERE c2.status='confirmed' AND d2.root_id="+CHAIN_ROOT_COL('i')+" ORDER BY c2.created_at ASC,c2.id ASC LIMIT 1) AS origin_invoice_id":'';
   // QA: الأصلية الملغاة اللي اترجعت لمسودة بتظهر في فلتر «ملغاة» بعلامة «اترجعت لمسودة — بديلتها رقم كذا»، فبنحتاج مرجع البديلة وهل فيه إرجاع أصلًا.
   const WAS_RETURNED=kind==='invoices'?",(SELECT 1 FROM invoice_draft_history hr2 JOIN invoice_drafts dr2 ON dr2.id=hr2.draft_id WHERE hr2.status='returned' AND dr2.root_id="+CHAIN_ROOT_COL('i')+" LIMIT 1) AS was_returned":'';
   const REPLACEMENT=kind==='invoices'?",(SELECT i3.reference FROM invoice_draft_history cr3 JOIN invoice_drafts dr3 ON dr3.id=cr3.draft_id JOIN invoices i3 ON i3.id=cr3.invoice_id AND i3.status<>'void' AND i3.deleted_at IS NULL WHERE cr3.status='confirmed' AND cr3.invoice_id<>i.id AND dr3.root_id="+CHAIN_ROOT_COL('i')+" ORDER BY cr3.created_at DESC,cr3.id DESC LIMIT 1) AS replacement_reference":'';
-  const cols=kind==='invoices'?`i.id,i.family_id,i.reference,i.period_start,i.period_end,i.due_date,i.currency,i.subtotal,i.discount_total,i.total,i.status,${CASH} AS cash,${ALLOCATED} AS allocated`+ORIGIN+WAS_RETURNED+REPLACEMENT:'i.id,i.family_id,i.reference,i.kind,i.amount,i.currency,i.paid_at';
-  // أحمد 6:54 م: الأصلية الملغاة بالرجوع لمسودة ما تظهرش في القايمة كعنصر منفصل — بس بشرط وجود حامل حي للسلسلة (مسودة بديلة مفتوحة أو فاتورة معاد إصدارها)، وإلا بتفضل ظاهرة عشان مفيش صف يختفي من غير طريق. الأصلية توصلها من شاشة المسودة ومن سجل التغييرات.
-  // فلتر «ملغاة» صريح بيعرض الأصلية الملغاة كمان (بعلامة في الشاشة)، عشان مفيش فاتورة تختفي من غير طريق.
-  const hideReturned=kind==='invoices'&&status!=='void'?" AND (i.status<>'void' OR NOT EXISTS(SELECT 1 FROM invoice_draft_history hr JOIN invoice_drafts dr ON dr.id=hr.draft_id WHERE hr.status='returned' AND dr.root_id="+CHAIN_ROOT_COL('i')+") OR (NOT EXISTS(SELECT 1 FROM invoice_drafts dl JOIN invoice_draft_state sl ON sl.draft_id=dl.id AND sl.status='draft' WHERE dl.root_id="+CHAIN_ROOT_COL('i')+") AND NOT EXISTS(SELECT 1 FROM invoice_draft_history cl JOIN invoice_drafts dcl ON dcl.id=cl.draft_id JOIN invoices i2 ON i2.id=cl.invoice_id AND i2.status<>'void' AND i2.deleted_at IS NULL WHERE cl.status='confirmed' AND cl.invoice_id<>i.id AND dcl.root_id="+CHAIN_ROOT_COL('i')+")))":'';
+  // لقطة اسم الأسرة وقت الإصدار: القايمة بتعرضها زي المستند بالظبط (عيب QA 5 ديسمبر)، مش الاسم الحالي.
+const cols=kind==='invoices'?`i.id,i.family_id,i.reference,i.period_start,i.period_end,i.due_date,i.currency,i.subtotal,i.discount_total,i.total,i.status,${CASH} AS cash,${ALLOCATED} AS allocated,i.family_name_snapshot,i.family_name_state_snapshot`+ORIGIN+WAS_RETURNED+REPLACEMENT:'i.id,i.family_id,i.reference,i.kind,i.amount,i.currency,i.paid_at';
   // Newest first: ULID order tracks creation order, so a fresh invoice or payment lands on page 1, not the last page.
   // 0140 (أحمد 12:48 ص): البحث برقم الفاتورة المخزّن — الشاشات بتقبل الرقم أو المعرّف الداخلي، والمعرّف مايتعرضش للموظف.
-  const refIdx=(family===null?3:4)+(status===null?0:1);
-  const sql='SELECT '+cols+' FROM '+kind+' i WHERE i.deleted_at IS NULL AND (?1=\'\' OR i.id<?1)'+(family===null?'':' AND i.family_id=?3')+(status===null?'':' AND i.status=?'+(family===null?3:4))+(ref===null?'':' AND i.reference=?'+refIdx)+hideReturned+' ORDER BY i.id DESC LIMIT ?2';
-  return (await db.prepare(sql).bind(cursor,limit,...(family===null?[]:[family]),...(status===null?[]:[status]),...(ref===null?[]:[ref])).all<{id:string}>()).results;
+  const f=listFilter(kind,family,status,ref,2,review,q);
+  const sql='SELECT '+cols+' FROM '+kind+' i WHERE (?1=\'\' OR i.id<?1) AND '+f.sql+' ORDER BY i.id DESC LIMIT ?2';
+  return (await db.prepare(sql).bind(cursor,limit,...f.binds).all<{id:string}>()).results;
 }
 // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
 // Until the integrator approves the historical cutover, do not introduce API spend into the legacy store for a currency already represented in Billing.

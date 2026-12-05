@@ -1,4 +1,6 @@
 import { ApiError } from '../../contracts/api';
+import { readFamilyStatement } from './family-statement';
+import { markInvoiceReviewed } from './invoice-reviews';
 import type { RouteHandler } from '../../contracts/module';
 import * as s from './service';
 import * as requests from './requests';
@@ -17,6 +19,10 @@ export const record:RouteHandler=async c=>c.json(await s.record(ctx(c),await rea
 export const invoices:RouteHandler=async c=>c.json(await s.list(ctx(c),'invoices',c.req.queries()));
 export const invoiceDocument:RouteHandler=async c=>c.json(await s.invoiceDocument(ctx(c),c.req.param('id')!),200,{'Cache-Control':'no-store'});
 // صفحة الفاتورة (التصميم #18) — قراءة واحدة، والأهلية محسوبة على السيرفر (قرار أحمد 1:40 ص).
+// كشف حساب الأسرة (طلب أحمد 5 ديسمبر، المجموعة 1): قراءة واحدة للفواتير والدفعات والإشعارات والمرتجعات والإجماليات.
+// «تمت المراجعة» (أحمد 5 ديسمبر، المجموعة 2).
+export const reviewInvoice:RouteHandler=async c=>c.json(await markInvoiceReviewed(ctx(c),c.req.param('id')!,await readJson(c.req.raw)),200);
+export const familyStatement:RouteHandler=async c=>c.json(await readFamilyStatement(ctx(c),c.req.param('id')!),200,{'Cache-Control':'no-store'});
 export const invoicePage:RouteHandler=async c=>c.json(await readInvoicePage(ctx(c),c.req.param('id')!),200,{'Cache-Control':'no-store'});
 export const addInvoiceNote:RouteHandler=async c=>c.json(await addNote(ctx(c),c.req.param('id')!,await readJson(c.req.raw)));
 export const payments:RouteHandler=async c=>c.json(await s.list(ctx(c),'payments',c.req.queries()));

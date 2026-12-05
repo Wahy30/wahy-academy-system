@@ -4,6 +4,7 @@ import { beforeAll,expect,it } from 'vitest';
 import { createStaffMember,listStaffMembers,anonymizeStaff } from '../src/modules/billing/departments';
 import { createStaffPayroll,cancelStaffPayroll,reviseStaffPayroll } from '../src/modules/billing/staff-payroll';
 import { module as billing } from '../src/modules/billing/module';
+import { module as chatterModule } from '../src/modules/chatter/module';
 import { buildRuntime } from '../src/worker/registry';
 import { dispatchEvent } from '../src/worker/outbox';
 import { auditStatement } from '../src/worker/tx';
@@ -14,7 +15,7 @@ import type { Principal } from '../src/contracts/api';
 const pctx=(p:Principal=admin,db?:never)=>({...ctx(p,db),auth:authorize(p,'payroll.manage')!});
 
 beforeAll(resetFamilies,120000);
-const rt=buildRuntime([billing]),label='Fake Staff Private Label',reason={reason:'erasure_request'};
+const rt=buildRuntime([billing,chatterModule]),label='Fake Staff Private Label',reason={reason:'erasure_request'};
 const member=async(active=false,user_id:string|null=null,teacher_id:string|null=null)=>(await createStaffMember(ctx(admin),{department_code:teacher_id?'teachers':'sales',active,user_id,teacher_id,display_label:user_id||teacher_id?null:label})).id;
 const erase=(id:string)=>anonymizeStaff(ctx(owner),id,reason);
 const payroll=(id:string)=>({payroll:{staff_member_id:id,pay_type:'commission',currency:'USD',amount:1000,period_start:'2026-01-01',period_end:'2026-01-15'},idempotency_key:crypto.randomUUID()});

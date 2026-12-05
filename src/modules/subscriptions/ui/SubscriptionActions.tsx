@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorText, HttpError, type Me } from '../../../web/api';
+import { errorText, FORBIDDEN_TEXT, HttpError, type Me } from '../../../web/api';
 import type { Teacher } from '../../teachers/ui/client';
 import { ErrorState, LoadingState } from '../../../web/components';
 import { PauseForm } from './PauseForm';
@@ -68,7 +68,7 @@ export function useLifecycleMutation(me:Me){
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;controller.current?.abort();controller.current=null;};},[]);
   const run=useCallback(async(row:Subscription,action:LifecycleAction,teacher?:Teacher):Promise<LifecycleResult|null>=>{
     if(!mounted.current||lock.current!=='idle')return null;
-    if(!canLifecycle(me,row,action.kind)||(action.kind==='rereserve'&&!canLoadRereserve(me,row))){setMessage('مش مسموحلك بتنفيذ الإجراء ده.');return null;}
+    if(!canLifecycle(me,row,action.kind)||(action.kind==='rereserve'&&!canLoadRereserve(me,row))){setMessage(FORBIDDEN_TEXT);return null;}
     const now=new Date(),request=lifecycleRequest(row,action,canOverrideCapacity(me),teacher,now);
     if(!request){setMessage('راجع بيانات الاشتراك.');return null;}
     const abort=new AbortController();controller.current=abort;transition('pending');setMessage(null);

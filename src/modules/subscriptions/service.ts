@@ -6,6 +6,7 @@
 // - «المدرس/الطفل مشغول» من الواجهة المشتركة src/worker/teacher-busy.ts (قبل الكتابة + tx.assert جوه نفس الـ batch).
 // - قاعدة الـ race: أي UPDATE بيعتمد على قيمة اتقرت ← tx.expect + `WHERE updated_at = ?`.
 // - مفيش مهام هنا (tasks بتعملها من الأحداث). مفيش log لأي بيانات شخصية.
+import { REASON_TEXT } from '../../shared/reason-text';
 import { normalizedText } from '../../shared/text';
 import { ApiError, type Authorization } from '../../contracts/api';
 import type { Tx } from '../../contracts/module';
@@ -220,7 +221,9 @@ export async function list(ctx: Ctx, q: Record<string, string | undefined>) {
   // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
   const limit = parseLimit(q.limit, 100, LIST_LIMIT_MAX);
   const { results } = await ctx.db.prepare(`SELECT * FROM subscriptions WHERE ${where.join(' AND ')} ORDER BY start_date DESC, id LIMIT ?`).bind(...params, limit).all<SubscriptionRow>();
-  return { subscriptions: await subscriptionViews(ctx.db, ctx.auth, results, ctx.now) };
+  // بند 4 Dec 2026: الشاشة بتعرف الإجمالي الحقيقي للفلتر الحالي، مش بس عدد المعروض.
+  const total = (await ctx.db.prepare(`SELECT COUNT(*) AS n FROM subscriptions WHERE ${where.join(' AND ')}`).bind(...params).first<{ n: number }>())?.n ?? 0;
+  return { subscriptions: await subscriptionViews(ctx.db, ctx.auth, results, ctx.now), total };
 }
 
 /** الحصص جوه النطاق. فلاتر: subscription_id، teacher_id، status، from/to (تاريخ بتوقيت القاهرة). */
@@ -237,6 +240,8 @@ export async function listLessons(ctx: Ctx, q: Record<string, string | undefined
     if (!isIsoDate(v)) fail(`${k} must be YYYY-MM-DD (Cairo)`);
     where.push(`starts_at ${op} ?`), params.push(zonedToUtc(v, '00:00', CAIRO_TZ).toISOString());
   }
+  // إجمالي المطابق للفلتر (من غير المؤشر) — بيتحسب قبل إضافة شرط after.
+  const filterWhere = where.join(' AND '), filterParams = [...params];
   // صفحات بمؤشر (starts_at,id) بنفس ترتيب القايمة: after=<ISO starts_at>|<id>. من غيره السلوك زي ما كان.
   if (q.after !== undefined) {
     const m = /^(\d{4}-\d\d-\d\dT[\d:.]+Z)\|([A-Za-z0-9_-]{1,64})$/.exec(q.after);
@@ -246,7 +251,8 @@ export async function listLessons(ctx: Ctx, q: Record<string, string | undefined
   // proposed by engineer, ChatGPT and Gemini; owners have NOT seen it
   const limit = parseLimit(q.limit, 100, LIST_LIMIT_MAX);
   const { results } = await ctx.db.prepare(`SELECT * FROM lessons WHERE ${where.join(' AND ')} ORDER BY starts_at, id LIMIT ?`).bind(...params, limit).all<LessonRow>();
-  return { lessons: await lessonViews(ctx.db, ctx.auth, results) };
+  const total = (await ctx.db.prepare(`SELECT COUNT(*) AS n FROM lessons WHERE ${filterWhere}`).bind(...filterParams).first<{ n: number }>())?.n ?? 0;
+  return { lessons: await lessonViews(ctx.db, ctx.auth, results), total };
 }
 
 /** الساعات الشهرية والمضافة والواقفة (subscriptions.aggregate — أرقام مجمعة بس). */
@@ -297,7 +303,7 @@ export async function create(ctx: Ctx, input: Input) {
     schedules: schedulesInput(input.schedules, pkg.lessons_per_week),
   };
   const price = await currentPrice(db, pkg.id, currency, startDate);
-  if (!price) throw new ApiError('conflict', `no price in price_list for ${pkg.key} in ${currency}`);
+  if (!price) throw new ApiError('conflict', REASON_TEXT.price_missing, 'price_missing');
   tx.assert(PRICE_CURRENT_SQL, [price.id, pkg.id, currency, startDate, price.amount]);
   await checkPlan(ctx, p);
   const { subId, capacity: cap } = await insertSubscription(ctx, p, { priceId: price.id, amount: price.amount, currency }, input);
@@ -349,7 +355,7 @@ export async function change(ctx: Ctx, subId: string, input: Input, returningRel
   if (pkg.id === old.package_id) money = { priceId: old.price_list_id, amount: old.agreed_amount, currency: old.currency };
   else {
     const price = await currentPrice(db, pkg.id, old.currency, effective);
-    if (!price) throw new ApiError('conflict', `no price in price_list for ${pkg.key} in ${old.currency}`);
+    if (!price) throw new ApiError('conflict', REASON_TEXT.price_missing, 'price_missing');
     tx.assert(PRICE_CURRENT_SQL, [price.id, pkg.id, old.currency, effective, price.amount]);
     money = { priceId: price.id, amount: price.amount, currency: old.currency };
   }

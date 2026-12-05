@@ -1,0 +1,35 @@
+NOTICE
+======
+
+هذا المستودع يحتوي على كود منقول من مشاريع مفتوحة المصدر. الملفات المنقولة تحتفظ
+بإشارة المصدر في أعلى كل ملف، وترخيصها الأصلي هو LGPL-3 كما هو منشور في المستودع الأصلي.
+
+1) odoo/odoo
+   - المصدر: https://github.com/odoo/odoo
+   - النسخة: 19.0
+   - الكوميت المنقول منه: 062900e876d1241f0f410d37ec090928e1d409ec
+   - التاريخ: 4 ديسمبر 2026 (تاريخ الكوميت)
+   - الترخيص: GNU Lesser General Public License v3.0 (LGPL-3) — LICENSE في المستودع الأصلي
+   - الملفات المنقولة: src/odoo-ported/web/ — شجرة navbar كاملة (40 ملف JS) +
+     webclient/navbar/navbar.xml و navbar.scss و navbar.variables.scss،
+     وطبقة الستايل: src/odoo-ported/web/scss/ (24 ملف scss: ui.scss، functions،
+     pre/primary/secondary_variables، bootstrap_overridden، utils، bs_mixins_overrides_backend)
+     وملفات *.variables.scss لمكوّنات الويب (navbar، control_panel، search_bar، search_panel،
+     avatar، notification، bottom_sheet، form، kanban، statusbar، translation_button، burger_menu).
+     ترتيب الاستيراد في ملفنا src/odoo-ported/odoo-base.scss (ملفنا، مش منقول).
+     (نُقلت سابقًا نسخة 20.0 واتشالت: الفرع 20.0 بقى Owl 3 وملوش إصدار مستقر على npm.)
+   - لم يُنقل أي كود من odoo/enterprise (غير منشور وغير مرخّص).
+
+2) odoo/owl
+   - المصدر: https://github.com/odoo/owl
+   - النسخة: 2.8.3 (إصدار مستقر على npm: @odoo/owl@2.8.3)
+   - الترخيص: LGPL-3
+   - الاستخدام: بيشغّل جزيرة الـnavbar المنقولة من أودو 19 (chunk lazy منفصل).
+
+3) twbs/bootstrap
+   - المصدر: https://github.com/twbs/bootstrap
+   - النسخة: 5.3 (المرفقة مع odoo/odoo 19.0، الكوميت 062900e876d1241f0f410d37ec090928e1d409ec)
+   - الترخيص: MIT
+   - الملفات المنقولة: src/odoo-ported/web/lib/bootstrap/scss/ (94 ملف)
+   - الاستخدام: build-time فقط. المترجم منه: root، transitions، dropdown، nav، navbar، badge،
+     بالإضافة إلى functions/variables/maps/mixins اللازمة للترجمة. باقي بوتستراب مش مستورد.

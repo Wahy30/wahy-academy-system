@@ -175,20 +175,33 @@ async function askWith(reply: unknown, status = 200) {
   await act(async () => {});
   return { el, root };
 }
-it('sign-in page says exactly what happened, in English by default, with back and a waited resend', async () => {
+it('sign-in page says exactly what happened, in English by default, inline under the field and never on a dead screen', async () => {
   const sent = await askWith({ status: 'sent' });
-  expect(sent.el.textContent).toContain('A sign-in link has been sent to your email');
+  expect(sent.el.textContent).toContain('We received your request. Check your inbox and the spam folder.');
   expect(sent.el.textContent).not.toContain('If this email is registered');
   const resend = Array.from(sent.el.querySelectorAll('button')).find((b) => (b.textContent ?? '').startsWith('Send the link again')) as HTMLButtonElement;
   expect(resend.disabled).toBe(true); // انتظار قبل إعادة الإرسال
-  expect(Array.from(sent.el.querySelectorAll('button')).some((b) => b.textContent === 'Back')).toBe(true);
+  // قرار أحمد 4 Dec 2026: مفيش صفحة تانية ولا زرار رجوع — الرسالة جوه نفس الشاشة تحت الخانة.
+  expect(sent.el.querySelector('input[type="email"]')).not.toBeNull();
+  expect(Array.from(sent.el.querySelectorAll('button')).some((b) => b.textContent === 'Back')).toBe(false);
   await act(async () => sent.root.unmount()); sent.el.remove();
 
+  // «غير مسجل»: رسالة تحت الخانة + مفيش إعادة إرسال، والخانة موجودة يصلّح فيها.
   const unknown = await askWith({ status: 'unregistered' });
   expect(unknown.el.textContent).toContain('This email is not registered with us');
+  expect(unknown.el.querySelector('[role="alert"]')?.textContent).toContain('This email is not registered with us');
+  expect(unknown.el.querySelector('input[type="email"]')).not.toBeNull();
+  const unknownButtons = Array.from(unknown.el.querySelectorAll('button')).map((b) => b.textContent ?? '');
+  expect(unknownButtons.some((x) => x.startsWith('Send the link again'))).toBe(false);
+  expect(unknownButtons).not.toContain('Back');
   await act(async () => unknown.root.unmount()); unknown.el.remove();
 
   const limited = await askWith({ status: 'limited', retry_after_seconds: 900 }, 429);
   expect(limited.el.textContent).toContain('Too many attempts');
+  expect(limited.el.querySelector('[role="alert"]')?.textContent).toContain('Too many attempts');
+  const limitedButtons = Array.from(limited.el.querySelectorAll('button')).map((b) => b.textContent ?? '');
+  expect(limitedButtons.some((x) => x.startsWith('Send the link again'))).toBe(false);
+  expect(limitedButtons).not.toContain('Back');
+  expect(limited.el.textContent).toMatch(/Wait 900 s/);
   await act(async () => limited.root.unmount()); limited.el.remove();
 });

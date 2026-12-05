@@ -83,3 +83,40 @@ export function languageLabel(v: string | null | undefined): string {
   if (v === 'en') return 'إنجليزي';
   return 'لغة أخرى';
 }
+
+/** UI copy shared by shell toolbars and their registered list screens. */
+export const controlPanelLabels = {
+  region: 'شريط التحكم',
+  breadcrumbs: 'مسار التنقل',
+  filterMenu: 'الفلاتر والتجميع',
+  filters: 'فلاتر',
+  grouping: 'تجميع حسب',
+  noGrouping: 'بدون تجميع',
+  activeFilters: 'الفلاتر النشطة',
+  removeFilter: (label: string) => `حذف فلتر ${label}`,
+  search: 'بحث',
+  view: 'طريقة العرض',
+  rows: 'صفوف',
+  cards: 'بطاقات',
+  pagination: 'التنقل بين الصفحات',
+  rangeWithTotal: (from: number, to: number, total: number) => `${from}-${to} من ${total}`,
+  // كلمة الوصل بين النطاق والإجمالي — عنصر مستقل عشان ترتيب العربي مايتقلبش
+  rangeSeparator: 'من',
+  noResults: 'مفيش نتائج',
+  previous: 'الصفحة السابقة',
+  next: 'الصفحة التالية',
+  firstPage: 'دي أول صفحة.',
+  lastPage: 'مفيش صفحة تالية.',
+  exportVisible: 'تصدير الصفحة الظاهرة CSV',
+  exportEmpty: 'مفيش صفوف ظاهرة للتصدير بالفلاتر الحالية.',
+  refresh: 'تحديث',
+  refreshList: 'تحديث القائمة',
+  invoiceSearch: 'بحث برقم الفاتورة',
+  invoicePlaceholder: 'ابحث برقم الفاتورة…',
+  recordPayment: 'تسجيل دفعة',
+  requestPayment: 'طلب تسجيل دفعة',
+  settlementStatus: 'حالة السداد',
+  currency: 'العملة',
+  returnToDraft: 'إرجاع لمسودة',
+  invoiceFilters: { '': 'الكل', open: 'غير مسددة', partial: 'مسددة جزئيًا', paid: 'مسددة', draft: 'مسودات', void: 'ملغاة', review: 'مراجعة مطلوبة' },
+} as const;

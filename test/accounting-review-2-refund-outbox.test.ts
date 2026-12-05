@@ -6,6 +6,7 @@ import { createRefundApproval,recordRefund } from '../src/modules/billing/refund
 import { backfillLedgerSource } from '../src/modules/billing/ledger-reconciliation';
 import { sourceIssues } from '../src/modules/billing/ledger-legacy';
 import { module } from '../src/modules/billing/module';
+import { module as chatterModule } from '../src/modules/chatter/module';
 import { buildRuntime } from '../src/worker/registry';
 import { dispatchEvent } from '../src/worker/outbox';
 import type { EventPayloads } from '../src/contracts/events';
@@ -32,7 +33,7 @@ it('R2-06 actual refund outbox handler cannot authorize deferral; retry and dupl
  const events=(await stmt("SELECT id,payload_json,status,attempts FROM events WHERE name='payment.refunded' AND json_extract(payload_json,'$.paymentId')=?1",paymentId).all<{id:string;payload_json:string;status:string;attempts:number}>()).results;
  expect(events).toHaveLength(1);const event=events[0]!;
  expect(event).toMatchObject({status:'pending',attempts:0});expect(JSON.parse(event.payload_json)).toMatchObject({paymentId,amountMinor:100,currency:'USD'});
- const rt=buildRuntime([module]),handler='billing.onLedgerPaymentRefunded';
+ const rt=buildRuntime([module,chatterModule]),handler='billing.onLedgerPaymentRefunded';
  expect(rt.handlersByEvent.get('payment.refunded')?.map(b=>b.key)).toEqual([handler]);
  const done=async(id:string)=>stmt('SELECT handler FROM event_handlers_done WHERE event_id=?1 AND handler=?2',id,handler).first();expect(await done(event.id)).toBeNull();
  // Only outbox metadata may change on dispatch; the helper snapshot's final element is events.

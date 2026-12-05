@@ -6,7 +6,7 @@ import { cairoToday } from '../../shared/time';
 import { readConfig } from '../../config/read';
 import { familyNameStates } from '../families/queries';
 import { PAYMENT_WITHOUT_JOURNAL_WARNING } from './payment-journal-alert';
-import { ASSERT_INVOICE, LIVE_FAMILY_SQL, byKey, invoiceRows, invoiceSettlement, listRows, paymentView, type AllocationView, type PaymentView } from './queries';
+import { ASSERT_INVOICE, LIVE_FAMILY_SQL, byKey, countRows, futureInvoiceTotals, invoiceRows, invoiceSettlement, listRows, paymentView, type AllocationView, type PaymentView } from './queries';
 import { allocationLimit, checkAllocationLimit, conflict, invalid, isId, MAX_PAGE_SIZE, normalize, sha256, type PaymentInput } from './validation';
 import { sourceEnabled,stageNewPaymentLedger } from './ledger-legacy';
 import { ledgerAuth,guardActor,ledgerConflict } from './ledger-common';
@@ -40,11 +40,16 @@ export async function guardRequestIdentity(ctx:Ctx,key:string,ref:string|null,ex
   await checkRequestIdentity(ctx.db,key,ref,exceptId);
   ctx.tx.assert(NO_OTHER_REQUEST,[key,ref,exceptId]);
 }
+// دين تقني (قرار أحمد 5 ديسمبر): الدفعة الأكبر من المستحق بتترفض، والرصيد الدائن غير المخصص غير مدعوم.
+// السبب إن طبقة المطابقة بتشترط amount = Σallocations: ledger_legacy_payment_facts (0038:341) و
+// ledger_legacy_payment_expected_lines (0095:46) وتريجرات billing_payment_reversal_allocated/_payment (0038:70,79)
+// كلها بتفرض إن العكس = مبلغ الدفعة = مجموع التخصيصات، فمفيش مسار يحوّل جزء من دفعة لرصيد دائن.
+// الحل المطلوب: credit_ledger.source_type='payment' + تعديل الأربعة كائنات دول، في بيلد مستقل بخطة ترحيل.
 // Read and guard the same current balances for request creation and actual recording. No business writes here.
 export async function checkPayment(ctx:Ctx,v:PaymentFacts){
   // 3D1: configurable clock skew, with an invariant five-minute ceiling. Exact replays bypass this check.
   const skew=Math.min(5,await readConfig(ctx.db,'finance.future_skew_minutes'));
-  if(Date.parse(v.paid_at)>ctx.now.getTime()+skew*60*1000)return invalid('paid_at must not be more than '+skew+' minutes in the future','field_invalid_format','date');
+  if(Date.parse(v.paid_at)>ctx.now.getTime()+skew*60*1000)return invalid('paid_at must not be more than '+skew+' minutes in the future','paid_at_future','date');
   const live=await ctx.db.prepare(LIVE_FAMILY_SQL).bind(v.family_id).first();
   if(!live)return conflict('family unavailable','invalid_state');
   const rows=await invoiceRows(ctx.db,v.allocations.map(a=>a.invoice_id)),byId=new Map(rows.map(r=>[r.id,r]));
@@ -52,7 +57,10 @@ export async function checkPayment(ctx:Ctx,v:PaymentFacts){
     const i=byId.get(a.invoice_id);
     // Uniform error: sales cannot use this route to read another family's invoice details or balance.
     if(!i||i.family_id!==v.family_id||i.currency!==v.currency||!Number.isSafeInteger(i.total)||!Number.isSafeInteger(i.allocated)||i.allocated<0
-      ||!((i.status==='open'&&i.allocated===0)||(i.status==='partial'&&i.allocated>0))||a.amount>i.total-i.allocated)return conflict('invoice cannot accept allocation','invalid_state');
+      ||!((i.status==='open'&&i.allocated===0)||(i.status==='partial'&&i.allocated>0)))return conflict('invoice cannot accept allocation','invalid_state');
+    // QA المرحلة 2 (5 ديسمبر): التخصيص الأكبر من المتبقي بياخد سبب الرصيد (والرسالة العربية بتقول إن الرصيد مش كافي)،
+    // مع الحفاظ على نفس كود الخطأ ونفس نص الرسالة عشان مفيش عميل أو اختبار يتكسر.
+    if(a.amount>i.total-i.allocated)return conflict('invoice cannot accept allocation','amount_exceeds_due');
     // رقم الفاتورة المقروء بيتبعت بس لما يكون مخزّن (كل الفواتير الصادرة عندها رقم من 0137/0139)؛ الغياب = «غير متاح» في الشاشة.
     return {invoice_id:a.invoice_id,amount:a.amount,status:a.amount===i.total-i.allocated?'paid':'partial',...(i.reference?{invoice_reference:i.reference}:{})};
   });
@@ -126,20 +134,35 @@ export async function record(ctx:Ctx,input:unknown):Promise<PaymentView>{
 }
 export async function list(ctx:Ctx,kind:'invoices'|'payments',q:Record<string,string[]|undefined>){
   requireScope(ctx.auth,'billing.read');
-  if(Object.keys(q).some(k=>!['family_id','limit','cursor','status','reference'].includes(k)||q[k]?.length!==1))return invalid('invalid query parameters','field_unknown');
+  if(Object.keys(q).some(k=>!['family_id','limit','cursor','status','reference','count','review','q'].includes(k)||q[k]?.length!==1))return invalid('invalid query parameters','field_unknown');
   const status=q.status?.[0]??null,family=q.family_id?.[0]??null,cursor=q.cursor?.[0]??'',raw=q.limit?.[0]??'50',limit=Number(raw);
   if((family!==null&&!isId(family))||(q.cursor!==undefined&&!isId(cursor)))return invalid('invalid family or cursor','field_invalid_format');
   if(status!==null&&(kind!=='invoices'||!['open','partial','paid','void'].includes(status)))return invalid('invalid status','field_invalid_format','status');
   // 0140 (أحمد 12:48 ص): الشاشة بتقبل رقم الفاتورة (INV/YYYY/NNNNN أو INV-XXXXXXXX) بدل المعرّف الداخلي.
+  // فلتر «مراجعة مطلوبة» (QA المحاسب 5 ديسمبر): invoices بس، والقيمة الوحيدة المقبولة required.
+  const review=q.review?.[0]??null;
+  if(review!==null&&(kind!=='invoices'||review!=='required'))return invalid('invalid review filter','field_invalid_format','review');
   const ref=q.reference?.[0]??null;
   if(ref!==null&&(kind!=='invoices'||!/^(INV-[A-Za-z0-9]{8}|INV\/\d{4}\/\d{5})$/.test(ref)))return invalid('invalid invoice reference','field_invalid_format');
   if(!/^[1-9][0-9]*$/.test(raw)||!Number.isSafeInteger(limit)||limit>MAX_PAGE_SIZE)return invalid('invalid page size','field_invalid_format','limit');
-  const rows=await listRows(ctx.db,kind,family,cursor,limit+1,status,ref),page=rows.slice(0,limit) as ({id:string;family_id:string;total?:number;status?:string;allocated?:number})[];
-  // Family names only for a human owner/admin (billing.read is granted to those two roles today; checked explicitly so a
-  // later grant to another role does not leak names). Service tokens and other roles get null. Anonymized cards give null.
-  const p=ctx.auth.principal,human=p.kind==='user'&&(p.role==='owner'||p.role==='admin'),fams=human?await familyNameStates(ctx.db,page.map(r=>r.family_id)):new Map<string,{name:string|null;state:string}>();
+  // بحث نصي على السيرفر: بيدخل في نفس فلتر القايمة والعدّ، فالندّافة والعدّاد بيتقاسوا عليه (عيب QA 5 ديسمبر).
+  const qRaw=q.q?.[0]??null,search=qRaw===null?null:qRaw.trim();
+  if(search!==null&&(search.length===0||search.length>60))return invalid('invalid search','field_invalid_format','q');
+  const rows=await listRows(ctx.db,kind,family,cursor,limit+1,status,ref,review,search),page=rows.slice(0,limit) as ({id:string;family_id:string;total?:number;status?:string;allocated?:number})[];
+  // Family names for any human user who holds billing.read (route-guarded: owner, admin, accountant). Decision 5 Dec: whoever may view the invoice sees the name.
+  // Service tokens get null with state 'restricted'. Anonymized cards give null with state 'erased'.
+  const p=ctx.auth.principal,human=p.kind==='user';
+  // الفاتورة الصادرة مستند: اسمها وحالتها من اللقطة المخزنة وقت الإصدار، من نفس المصدر اللي /document بيقرا منه.
+  // الاسم الحالي بيتبدل بإعادة تسمية الأسرة، فمينفعش يظهر جنب رقم فاتورة صادرة (عيب QA 5 ديسمبر).
+  const fams=human&&kind!=='invoices'?await familyNameStates(ctx.db,page.map(r=>r.family_id)):new Map<string,{name:string|null;state:string}>();
   const shaped=page.map(r=>{
-    const fam=fams.get(r.family_id),base={...r,family_name:human?fam?.name??null:null,family_name_state:human?fam?.state??'unknown':'unknown'};
+    const row=r as typeof r & {family_name_snapshot?:string|null;family_name_state_snapshot?:string|null};
+    // الأعمدة المخزنة نفسها مبتطلعش في جسم الرد — القايمة بتاخد الاسم والحالة بس.
+    const {family_name_snapshot,family_name_state_snapshot,...plain}=row;
+    const live=fams.get(r.family_id);
+    const name=kind==='invoices'?family_name_snapshot??null:live?.name??null;
+    const state=kind==='invoices'?family_name_state_snapshot??'unknown':live?.state??'unknown';
+    const base={...plain,family_name:human?name:null,family_name_state:human?state:'restricted'};
     if(kind!=='invoices')return base;
     if((base as {reference?:string|null}).reference==null)console.error('posted invoice without stored reference',JSON.stringify({invoice_id:r.id}));
     const {allocated,cash,...rest}=base as typeof base & {cash?:number},total=r.total!;
@@ -147,7 +170,12 @@ export async function list(ctx:Ctx,kind:'invoices'|'payments',q:Record<string,st
     // FIN-47: paid_amount نقدي بس زي المستند، والمسدد الكلي في settled — اسمين لرقمين مختلفين، مش اسم واحد لرقمين.
     return {...rest,paid_amount:Number.isSafeInteger(cash)?cash:null,settled:Number.isSafeInteger(allocated)?allocated:null,remaining};
   });
-  return {rows:shaped,next_cursor:rows.length>limit?page[page.length-1]!.id:null};
+  // «1-80 / الإجمالي»: العدّ بيتحسب على نفس الفلاتر، وبيتبعت بس لما الشاشة تطلبه (count=1) عشان شكل الرد القديم ما يتغيرش.
+  const wantTotal=q.count?.[0]==='1';
+  const total=wantTotal?await countRows(ctx.db,kind,family,status,ref,review,search):undefined;
+  // «منها N فواتير لفترات مستقبلية»: العدّ من السيرفر على نفس الفلاتر — الفواتير المستقبلية مش لازم تبقى في الصفحة المحمّلة.
+  const future=wantTotal&&kind==='invoices'?await futureInvoiceTotals(ctx.db,family,status,ref,review,search):undefined;
+  return {rows:shaped,next_cursor:rows.length>limit?page[page.length-1]!.id:null,...(total===undefined?{}:{total}),...(future===undefined?{}:{future_total:future})};
 }
 
 /**
@@ -157,7 +185,7 @@ export async function list(ctx:Ctx,kind:'invoices'|'payments',q:Record<string,st
 export async function invoiceDocument(ctx:Ctx,id:string){
   requireScope(ctx.auth,'billing.read');
   if(!isId(id))return invalid('invalid invoice id','field_invalid_format');
-  const inv=await ctx.db.prepare('SELECT id,family_id,reference,period_start,period_end,due_date,currency,subtotal,discount_total,total,status,created_at FROM invoices WHERE id=?1 AND deleted_at IS NULL').bind(id).first<{id:string;family_id:string;reference:string|null;period_start:string;period_end:string;due_date:string;currency:string;subtotal:number;discount_total:number;total:number;status:string;created_at:string}>();
+  const inv=await ctx.db.prepare('SELECT id,family_id,reference,period_start,period_end,due_date,currency,subtotal,discount_total,total,status,created_at,family_name_snapshot,family_name_state_snapshot FROM invoices WHERE id=?1 AND deleted_at IS NULL').bind(id).first<{family_name_snapshot:string|null;family_name_state_snapshot:string|null;id:string;family_id:string;reference:string|null;period_start:string;period_end:string;due_date:string;currency:string;subtotal:number;discount_total:number;total:number;status:string;created_at:string}>();
   if(!inv){
     // مسودة: لسه متصدرتش، مفيش صورة. بنرجّع حالتها بس (من التاريخ، آخر نسخة).
     // family_id مع الحالة: دايالوج المسودة بيقدّم زر «فتح شاشة الإصدار» للأسرة صاحبة المسودة (طلب أحمد ٢:٢٠ ص)
@@ -168,11 +196,13 @@ export async function invoiceDocument(ctx:Ctx,id:string){
   const lines=(await ctx.db.prepare(`SELECT l.subscription_id AS subscription_id,l.amount AS amount,l.discount_amount AS discount_amount,c.name AS child_name,p.key AS package_key
     FROM invoice_lines l LEFT JOIN subscriptions s ON s.id=l.subscription_id LEFT JOIN children c ON c.id=s.child_id LEFT JOIN packages p ON p.id=s.package_id
     WHERE l.invoice_id=?1 AND l.deleted_at IS NULL ORDER BY l.created_at,l.id`).bind(id).all<{subscription_id:string;amount:number;discount_amount:number;child_name:string|null;package_key:string|null}>()).results;
-  const p=ctx.auth.principal,fams=p.kind==='user'&&(p.role==='owner'||p.role==='admin')?await familyNameStates(ctx.db,[inv.family_id]):new Map<string,{name:string|null;state:string}>();
+  // المستند بيقرا اللقطة اللي اتكتبت وقت الإصدار، مش دليل الأسر الحيّ (قرار 5 ديسمبر): الدمج وإعادة التسمية
+  // مش بيغيّروا مستند صادر. صف قديم من غير لقطة = «مش مثبت» ← المستند يقفل، وممنوع الرجوع للاسم الحيّ.
+  const p=ctx.auth.principal;
   // السداد من نفس استعلام القايمة (قراءة بس). النقدي منفصل عن الإشعارات الدائنة؛ المتبقي = الإجمالي - المسدد (null لو مش متاح، مش صفر).
   const st=await invoiceSettlement(ctx.db,id),settled=st&&st.allocated>=0&&st.allocated<=inv.total?st.allocated:null;
-  // اسم الطفل نفس قاعدة اسم الأسرة: لمستخدم بشري owner/admin بس (رموز الخدمة والأدوار التانية ترجع null).
-  const human=p.kind==='user'&&(p.role==='owner'||p.role==='admin'),shown=human?lines.map(l=>({...l,child_name:l.child_name==='[REDACTED]'?'مخفي بطلب صاحبه':l.child_name})):lines.map(l=>({...l,child_name:null})); // القيمة المخزنة «[REDACTED]» ممنوع تخرج من الـ API خام — التسمية العربية الآمنة بتتكتب هنا (Dot 11)
+  // اسم الطفل نفس قاعدة اسم الأسرة: لأي مستخدم بشري معاه billing.read (المالك والإدارة والمحاسب)؛ رموز الخدمة ترجع null.
+  const human=p.kind==='user',shown=human?lines.map(l=>({...l,child_name:l.child_name==='[REDACTED]'?'مخفي بطلب صاحبه':l.child_name})):lines.map(l=>({...l,child_name:null})); // القيمة المخزنة «[REDACTED]» ممنوع تخرج من الـ API خام — التسمية العربية الآمنة بتتكتب هنا (Dot 11)
   const voidReason=inv.status==='void'?(await ctx.db.prepare("SELECT v.reason_code AS r FROM invoice_draft_history c JOIN invoice_draft_history v ON v.draft_id=c.draft_id AND v.status IN ('voided','returned') WHERE c.invoice_id=?1 AND c.status='confirmed' ORDER BY v.version DESC LIMIT 1").bind(id).first<{r:string|null}>())?.r??null:null;
   // FIN-47: الصورة محتاجة تعرف كل جزء سدّد بأي طريقة. paid_amount نقدي بس (زي ما هو)، والاتنين التانيين null لو مش متاحين — مش صفر.
   const creditOk=st!==null&&st.creditApplied>=0&&st.creditApplied<=inv.total,noteOk=st!==null&&st.creditNote>=0&&st.creditNote<=inv.total;
@@ -183,5 +213,8 @@ export async function invoiceDocument(ctx:Ctx,id:string){
   if(rr&&returnedOk===null)console.error('returned_as_credit out of range',JSON.stringify({invoice_id:id,returned:rr.n,allocated:rr.every}));
   // رقم الفاتورة المعروض: عمود مخزّن (0137) — المسودة البديلة وإعادة الإصدار بتوارث مرجع الأصلية، وكل الشاشات بتقرأ نفس القيمة (أحمد 6:54 م). مفيش اشتقاق من المعرف: null على فاتورة مرحّلة خطأ داتا يتسجّل (رِلي المنسق 7:35 م).
   if(inv.reference===null)console.error('posted invoice without stored reference',JSON.stringify({invoice_id:inv.id}));
-  return {invoice:inv,reference:inv.reference,void_reason:voidReason,returned_as_credit:returnedOk,lines:shown,family_name:fams.get(inv.family_id)?.name??null,family_name_state:fams.get(inv.family_id)?.state??'unknown',paid_amount:st&&st.cash>=0&&st.cash<=inv.total?st.cash:null,credit_applied:creditOk?st.creditApplied:null,credit_note_reduction:noteOk?st.creditNote:null,remaining:inv.status==='void'?0:settled===null?null:inv.total-settled};
+  // اللقطة نفسها مش بتطلع في جسم الفاتورة (كانت بتتسرب لرموز الخدمة مع الصف كله) — الاسم بيطلع في الحقل المخصص بس.
+  const {family_name_snapshot:_n,family_name_state_snapshot:_s,...invPublic}=inv;
+  return {invoice:invPublic,reference:inv.reference,void_reason:voidReason,returned_as_credit:returnedOk,lines:shown,// رمز الخدمة مالوش هوية بشرية: مفيش اسم ومفيش حالة حقيقية — restricted، والـrenderer بيقفل المستند.
+    family_name:p.kind==='user'?inv.family_name_snapshot??null:null,family_name_state:p.kind==='user'?inv.family_name_state_snapshot??null:'restricted',paid_amount:st&&st.cash>=0&&st.cash<=inv.total?st.cash:null,credit_applied:creditOk?st.creditApplied:null,credit_note_reduction:noteOk?st.creditNote:null,remaining:inv.status==='void'?0:settled===null?null:inv.total-settled};
 }

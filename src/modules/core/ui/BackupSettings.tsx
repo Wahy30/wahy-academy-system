@@ -13,7 +13,7 @@ const RETURN_FLAG = 'wahy.driveLink';
 export function isDriveReturn(): boolean {
   try { const q = new URLSearchParams(window.location.search); return !!q.get('state') && (!!q.get('code') || !!q.get('error')) && sessionStorage.getItem(RETURN_FLAG) === '1'; } catch { return false; }
 }
-const STATE: Record<string, string> = { not_configured: 'مستني ربط Google Drive', queued: 'في الطابور', running: 'شغالة دلوقتي', done: 'تمت', failed: 'فشلت' };
+const STATE: Record<string, string> = { not_configured: 'مستني ربط Google Drive', queued: 'في الطابور', running: 'شغالة دلوقتي', done: 'خلصت', failed: 'فشلت' };
 
 export function BackupSettings({ me }: { me: Me }) {
   const { resource, reload } = useResource('backup:' + me.user.id, (s) => api<Status>('GET', '/settings/backup', undefined, s));
@@ -29,42 +29,42 @@ export function BackupSettings({ me }: { me: Me }) {
     finished.current = true;
     const q = new URLSearchParams(window.location.search), code = q.get('code'), state = q.get('state');
     sessionStorage.removeItem(RETURN_FLAG); window.history.replaceState(null, '', '/');
-    if (!code || !state) { setNotice({ ok: false, text: 'الربط اتلغى من صفحة جوجل. دوس «اربط Google Drive» تاني لما تحب.' }); return; }
+    if (!code || !state) { setNotice({ ok: false, text: 'الربط اتلغى من صفحة جوجل. اضغط «اربط Google Drive» تاني لما تحب.' }); return; }
     setBusy(true);
     api('POST', '/settings/backup/google/finish', { code, state }).then(() => { setNotice({ ok: true, text: 'جوجل وافق. بنكمل الربط دلوقتي، ثواني.' }); reload(); }).catch((e) => setNotice({ ok: false, text: errorText(e) })).finally(() => setBusy(false));
   }, [reload]);
   useEffect(() => { if (!link.linking) return; const t = setTimeout(reload, 3000); return () => clearTimeout(t); }, [d, reload]);
   const act = async (fn: () => Promise<void>) => { setBusy(true); setNotice(null); try { await fn(); } catch (e) { setNotice({ ok: false, text: errorText(e) }); } finally { setBusy(false); } };
-  const saveClient = () => act(async () => { await api('POST', '/settings/backup/google/client', { client_id: clientId.trim(), client_secret: secret.trim() }); setSecret(''); setEditClient(false); setNotice({ ok: true, text: 'اتحفظ. دوس «اربط Google Drive» ووافق من حساب جوجل بتاعك.' }); reload(); });
+  const saveClient = () => act(async () => { await api('POST', '/settings/backup/google/client', { client_id: clientId.trim(), client_secret: secret.trim() }); setSecret(''); setEditClient(false); setNotice({ ok: true, text: 'اتحفظ. اضغط «اربط Google Drive» ووافق من حساب جوجل بتاعك.' }); reload(); });
   const startLink = () => act(async () => { const r = await api<{ url: string }>('POST', '/settings/backup/google/start', { redirect_uri: redirectUri }); sessionStorage.setItem(RETURN_FLAG, '1'); window.location.assign(r.url); });
   const unlink = () => act(async () => { await api('POST', '/settings/backup/google/unlink', {}); setNotice({ ok: true, text: 'اتفك الربط. الملفات القديمة فاضلة في Drive.' }); reload(); });
   const copy = (v: string) => { void navigator.clipboard?.writeText(v); setNotice({ ok: true, text: 'اتنسخ.' }); };
   return <section className="billing-panel" aria-labelledby="backup-h">
     <header className="billing-panel-heading"><div><h3 id="backup-h">النسخ الاحتياطي</h3>
-      <p className="hint">النسخ الأساسي تلقائي عند Cloudflare (D1 Time Travel): تقدر ترجّع القاعدة لأي لحظة في آخر 30 يوم. وفوقه نسخة مشفرة بتتبعت لـ Google Drive بتاعك.</p></div>
+      <p className="hint">النسخ الأساسي تلقائي عند Cloudflare (النسخ الاحتياطي بنقطة زمنية): تقدر ترجّع القاعدة لأي لحظة في آخر 30 يوم. وفوقه نسخة مشفرة بتتبعت لـ Google Drive بتاعك.</p></div>
       {d && <button type="button" className="billing-secondary" disabled={busy || !d.configured} onClick={() => void run()}>اعمل نسخة دلوقتي</button>}</header>
     {resource.status === 'loading' && <LoadingState />}{resource.status === 'error' && <ErrorState message={resource.message} retry={reload} />}
     {d && <dl className="backup-status">
       <dt>ربط Google Drive</dt><dd>{link.linked ? `مربوط${link.linked_at ? ' من ' + formatInstant(link.linked_at) : ''} · الملفات في فولدر «Wahy Academy Backups»` : link.linking ? 'بنكمل الربط…' : 'لسه مش مربوط'}</dd>
-      <dt>آخر نسخة</dt><dd>{d.last ? `${STATE[d.last.status] ?? 'غير معروف'}${d.last.date ? ' · ' + d.last.date : ''}${d.last.finished_at ? ' · خلصت ' + formatInstant(d.last.finished_at) : ''}${d.last.files ? ` · ${d.last.files} ملف` : ''}` : 'مفيش نسخة لسه'}</dd>
+      <dt>آخر نسخة</dt><dd>{d.last ? `${STATE[d.last.status] ?? 'مش معروف'}${d.last.date ? ' · ' + d.last.date : ''}${d.last.finished_at ? ' · خلصت ' + formatInstant(d.last.finished_at) : ''}${d.last.files ? ` · ${d.last.files} ملف` : ''}` : 'مفيش نسخة لسه'}</dd>
       {d.last?.error && <><dt>سبب الفشل</dt><dd>{d.last.error}</dd></>}
     </dl>}
     {d && d.can_link && link.source !== 'secrets' && <div className="drive-link">
       {link.error && <p role="alert" className="billing-notice">{link.error}</p>}
       {(!link.client_saved || editClient) && <>
         <h4>إعداد مرة واحدة (مجاني، حوالي 5 دقايق)</h4>
-        <p className="hint">جوجل بيشترط إن كل نظام يطلب إذن Drive يكون ليه «مفتاح تطبيق» من حساب جوجل بتاعك. ده اللي هتعمله مرة واحدة بس:</p>
+        <p className="hint">جوجل بيشترط إن كل سيستم يطلب إذن Drive يكون ليه «مفتاح تطبيق» من حساب جوجل بتاعك. ده اللي هتعمله مرة واحدة بس:</p>
         <ol className="drive-steps">
           <li>افتح <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noreferrer">Google Cloud</a> بنفس حساب جوجل اللي عايز النسخ تتحفظ فيه، واعمل مشروع جديد (مثلًا Wahy Backup).</li>
           <li>فعّل <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noreferrer">Google Drive API</a> للمشروع (زرار Enable).</li>
-          <li>افتح <a href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noreferrer">شاشة الموافقة (OAuth consent)</a>: اختار External، اكتب اسم التطبيق وإيميلك، وبعدين من Audience دوس <b>Publish app</b>. لو سبتها Testing الربط هيقف بعد 7 أيام.</li>
+          <li>افتح <a href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noreferrer">شاشة الموافقة (OAuth consent)</a>: اختار External، اكتب اسم التطبيق وإيميلك، وبعدين من Audience اضغط <b>Publish app</b>. لو سبتها Testing الربط هيقف بعد 7 أيام.</li>
           <li>افتح <a href="https://console.cloud.google.com/auth/clients/create" target="_blank" rel="noreferrer">Create OAuth client</a>: النوع Web application، وفي Authorized redirect URIs حط العنوان ده بالظبط:
             <div className="drive-copy"><code dir="ltr">{redirectUri}</code><button type="button" className="billing-secondary" onClick={() => copy(redirectUri)}>انسخ</button></div></li>
-          <li>انسخ Client ID و Client secret وحطهم هنا:</li>
+          <li>انسخ معرّف التطبيق والمفتاح السري للتطبيق وحطهم هنا:</li>
         </ol>
         <div className="drive-fields">
-          <label>Client ID<input dir="ltr" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="1234-abc.apps.googleusercontent.com" autoComplete="off" /></label>
-          <label>Client secret<input dir="ltr" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" /></label>
+          <label>معرّف التطبيق<input dir="ltr" value={clientId} onChange={(e) => setClientId(e.target.value)} placeholder="1234-abc.apps.googleusercontent.com" autoComplete="off" /></label>
+          <label>المفتاح السري للتطبيق<input dir="ltr" type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" /></label>
           <button type="button" disabled={busy || !clientId.trim() || !secret.trim()} onClick={() => void saveClient()}>احفظ</button>
           {editClient && <button type="button" className="billing-secondary" onClick={() => setEditClient(false)}>إلغاء</button>}
         </div>

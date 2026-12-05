@@ -1,11 +1,12 @@
 // M8 gateway fee, M9 opening balance, M10 internal transfer: fixed-shape journals built here, never free-form input.
 // Each posts through postJournal (period locks, balance and account rules apply). Totals stay in integer minor units per currency.
 import { CURRENCIES,type Currency } from '../../contracts/types';
+import { ledgerSourceOff } from '../../shared/reason-text';
 import { cairoToday } from '../../shared/time';
 import { ulid } from '../../shared/ulid';
 import { invalid,conflict,isId } from './validation';
 import type { Ctx } from './service';
-import { fields,date,ledgerAuth,guardActor,ledgerConflict } from './ledger-common';
+import { fields,date,ledgerAuth,guardActor,ledgerConflict,paymentIdFrom } from './ledger-common';
 import { postJournal,stageJournal } from './ledger-posting';
 
 export const OPENING_DATE='2026-12-01';
@@ -18,8 +19,10 @@ async function cashAccount(ctx:Ctx,id:unknown,what:string):Promise<Acct>{
   if(!a||a.active!==1||a.account_type!=='asset'||a.is_cash_type!==1)return conflict(what+' account must be an active cash, bank or gateway account');
   return a;
 }
+// أسماء عربية لمصادر اليومية: الرسالة مالهاش أي معرّف إنجليزي ظاهر للموظف (قاعدة أحمد في رسائل الخطأ).
+const SOURCE_LABEL:Record<string,string>={fx_conversion:'تحويل عملة',opening_balance:'رصيد افتتاحي',account_transfer:'تحويل بين حسابين',gateway_fee:'رسوم البوابة',owner_drawings:'سحب المالك',owner_contributions:'إيداع المالك'};
 async function requireSource(ctx:Ctx,code:string){
-  if(!await ctx.db.prepare('SELECT 1 FROM financial_source_types WHERE code=?1 AND active=1').bind(code).first())return conflict('ledger source "'+code+'" is switched off; the owner enables it in the ledger sources screen');
+  if(!await ctx.db.prepare('SELECT 1 FROM financial_source_types WHERE code=?1 AND active=1').bind(code).first())return conflict(ledgerSourceOff(SOURCE_LABEL[code]??'اليومية'),'ledger_source_switched_off');
 }
 const line=(account_id:string,currency:Currency,debit:number,credit:number,category_version_id:string|null=null)=>({account_id,category_version_id,currency,debit,credit,reverses_line_id:null});
 
@@ -64,11 +67,12 @@ export async function transferBetweenAccounts(ctx:Ctx,input:unknown){
 export async function recordGatewayFee(ctx:Ctx,input:unknown){
   await ledgerAuth(ctx);await requireSource(ctx,'gateway_fee');
   const v=fields(input,['payment_id','amount']);
-  if(!isId(v.payment_id))return invalid('payment_id must be a ULID');
+  // QA 5 ديسمبر: «رسوم البوابة» و«ترحيل قيد» بيقبلوا رقم الدفعة الظاهر PAY/YYYY/NNNNN زي الـULID الداخلي.
+  const paymentId=await paymentIdFrom(ctx,v.payment_id,'payment_id');
   const amount=amt(v.amount);
   const p=await ctx.db.prepare(`SELECT p.id,p.amount,p.currency,p.paid_at,COALESCE(p.account_id,'la_cash') AS account_id,
     EXISTS(SELECT 1 FROM payment_reversals r JOIN payment_reversal_receipts s ON s.id=r.id WHERE r.payment_id=p.id) AS reversed
-    FROM payments p WHERE p.id=?1 AND p.deleted_at IS NULL`).bind(v.payment_id).first<{id:string;amount:number;currency:Currency;paid_at:string;account_id:string;reversed:number}>();
+    FROM payments p WHERE p.id=?1 AND p.deleted_at IS NULL`).bind(paymentId).first<{id:string;amount:number;currency:Currency;paid_at:string;account_id:string;reversed:number}>();
   if(!p||p.reversed)return conflict('payment unavailable for a gateway fee');
   if(amount>p.amount)return invalid('fee cannot exceed the payment');
   const cat=await ctx.db.prepare("SELECT id FROM financial_category_history WHERE category_id='fc_gateway_fees' AND active=1 ORDER BY version DESC LIMIT 1").first<{id:string}>();

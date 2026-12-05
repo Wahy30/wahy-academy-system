@@ -1033,6 +1033,7 @@ export async function anonymizeFamily(ctx: Ctx, id: string, input: Input) {
   await child('children');
   await child('qualification_answers');
   await child('family_objections');
+  await child('invoices');
   await child('ads_attribution');
   await child('testimonial_consents');
   await child('referral_asks');

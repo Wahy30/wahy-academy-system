@@ -23,8 +23,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 // رسائل التعارض المسموح عرضها من الخادم (قائمة بيضاء — نص الخادم الخام ميتعرضش أبدًا)
 const JUMP_CONFLICT = 'rate differs from the last rate by more than 3%: explicit confirmation required';
 const FX_CONFLICTS: Record<string, string> = {
-  [JUMP_CONFLICT]: 'السعر مختلف عن آخر سعر بأكتر من 3% — لو متأكد إنه صح، فعّل خانة التأكيد وسجّل تاني.',
-  'an automatic rate is available for that day': 'فيه سعر تلقائي معتمد لليوم ده — ميصحش تسجيل سعر يدوي.',
+  [JUMP_CONFLICT]: 'السعر مختلف عن آخر سعر بأكتر من 3%، لو متأكد إنه صح، فعّل خانة التأكيد وسجّل تاني.',
+  'an automatic rate is available for that day': 'فيه سعر تلقائي معتمد لليوم ده. ميصحش تسجيل سعر يدوي.',
 };
 
 export function ExchangeRates({ me }: { me: Me }) {
@@ -43,12 +43,12 @@ export function ExchangeRates({ me }: { me: Me }) {
     finally { setBusy(false); reload(); }
   }
   return <section className="billing-screen">
-    <div className="screen-heading"><div><h2>أسعار الصرف</h2><p className="billing-intro">للمرجع بس: الدولار والجنيه بيفضلوا منفصلين ومفيش جمع بينهم. السعر بيتسجل ومش بيتعدل؛ لو غلط سجّل سعر جديد بنفس التاريخ وهو اللي يتحسب.</p></div></div>
+    <div className="screen-heading"><div><h2>أسعار الصرف</h2><p className="billing-intro">للمرجع بس: الدولار والجنيه بيفضلوا منفصلين ومفيش جمع بينهم. السعر بيتسجل ومش بيتعدل. لو غلط سجّل سعر جديد بنفس التاريخ وهو اللي يتحسب.</p></div></div>
     <section className="billing-panel" aria-label="الأسعار">
       <div className="billing-fields"><label>من عملة<select value={from} onChange={(e) => setFrom(e.target.value)}>{CUR.map((c) => <option key={c} value={c}>{c}</option>)}</select></label><label>إلى<input value={to} readOnly dir="ltr" /></label></div>
       <Result resource={resource} reload={reload}>{(r) => r.rates.length === 0 ? <p className="billing-notice" role="status">مفيش أسعار مسجلة للزوج ده.</p> : <Table label="أسعار الصرف">
         <thead><tr><th scope="col">ساري من</th><th scope="col">السعر</th><th scope="col">اتسجل</th></tr></thead>
-        <tbody>{(() => { const aligned = alignRates(r.rates); return r.rates.map((x, i) => <tr key={x.id}><td>{formatDate(x.effective_date)}</td><td dir="ltr">1 {x.from_currency} = {aligned[i]} {x.to_currency}</td><td title="يوم التسجيل بتوقيت UTC (قرار موثق: «اتسجل» يوم UTC مش لحظة القاهرة — رِلي المنسق 2:41:30 م)">{formatDate(x.created_at.slice(0, 10))}</td></tr>); })()}</tbody>
+        <tbody>{(() => { const aligned = alignRates(r.rates); return r.rates.map((x, i) => <tr key={x.id}><td data-label="ساري من">{formatDate(x.effective_date)}</td><td data-label="السعر" dir="ltr">1 {x.from_currency} = {aligned[i]} {x.to_currency}</td><td data-label="اتسجل" title="يوم التسجيل بتوقيت UTC، مش بتوقيت القاهرة">{formatDate(x.created_at.slice(0, 10))}</td></tr>); })()}</tbody>
       </Table>}</Result>
     </section>
     {owner ? <section className="billing-panel" aria-label="تسجيل سعر">

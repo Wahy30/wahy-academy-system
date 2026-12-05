@@ -22,7 +22,9 @@ export interface Money {
 }
 
 /** الأدوار الستة (CLAUDE.md §١١). */
-export const ROLES = ['owner', 'admin', 'marketing', 'sales', 'coordinator', 'teacher'] as const;
+// المحاسب دور أساسي (قرار أحمد 5 ديسمبر): بيتخزن في users.role_key، والعمود القديم role بيفضل 'coordinator'
+// لأن قيد users.role ما بيسمحش بيه (فشل مغلق لو أي قراءة فاتت من غير تحديث).
+export const ROLES = ['owner', 'admin', 'accountant', 'marketing', 'sales', 'coordinator', 'teacher'] as const;
 export type Role = (typeof ROLES)[number];
 
 /** مفاتيح المراحل الثابتة (CLAUDE.md §٧). ممنوع منطق على الاسم العربي. */

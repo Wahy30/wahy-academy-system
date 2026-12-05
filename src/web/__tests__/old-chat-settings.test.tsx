@@ -35,7 +35,7 @@ it.each(['owner','admin'] as const)('settings screen %s: owner-only, review acti
     if(path.endsWith('/convert')&&init?.method==='POST')return response({id:'fictional-chat',family_id:'fictional-family',status:'converted'});
     return response({error:{code:'not_found'}},404);
   });vi.stubGlobal('fetch',fetcher);
-  const button=(label:string)=>Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(b=>b.textContent===label);
+  const button=(label:string)=>Array.from(host.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>('button, a.launcher-link')).find(b=>b.textContent===label);
   try{
     await act(async()=>root.render(<App/>));await act(async()=>button('الإعدادات')!.click());
     const oldChatsTab=button('استيراد المحادثات القديمة');if(role==='admin')expect(oldChatsTab).toBeUndefined();else await act(async()=>oldChatsTab!.click());
@@ -45,7 +45,7 @@ it.each(['owner','admin'] as const)('settings screen %s: owner-only, review acti
     await act(async()=>button('مراجعة التصنيف')!.click());
     expect(screen?.querySelectorAll('.old-chat-row')).toHaveLength(2);expect(screen?.querySelectorAll('button[aria-label^="تحويل المحادثة"]')).toHaveLength(1);
     expect(screen?.textContent).toContain('رفض التواصل');expect(screen?.textContent).not.toContain(sample.raw_text);
-    await act(async()=>button('تحويل إلى كارت')!.click());expect(fetcher.mock.calls.some(([url,init])=>url.endsWith('/fictional-chat/convert')&&init?.method==='POST')).toBe(true);
+    await act(async()=>button('تحويل إلى بطاقة')!.click());expect(fetcher.mock.calls.some(([url,init])=>url.endsWith('/fictional-chat/convert')&&init?.method==='POST')).toBe(true);
     // jsdom validates DOM/CSS hooks, not rendered geometry. Real 390px screenshot is a staging acceptance check.
     expect(css).toContain('@media(max-width:600px)');expect(css).toContain('.old-chat-grid,.old-chat-review{grid-template-columns:minmax(0,1fr)}');expect(css).toContain('overflow-wrap:anywhere');
   }finally{await act(async()=>root.unmount());style.remove();host.remove();vi.unstubAllGlobals();}

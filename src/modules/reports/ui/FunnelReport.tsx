@@ -21,7 +21,8 @@ export const STAGE_DEFAULT_LABELS: Record<StageKey, string> = {
   disqualified: 'غير مؤهل',
 };
 export function FunnelReport({me,initialBasis}:{me:Me;initialBasis?:string}){
-  const [range,setRange]=useState(defaultRange),[basis,setBasis]=useState<FunnelBasis>(initialBasis==='first_conversation'?'first_conversation':'event_date'),[openStage,setOpenStage]=useState<StageKey|null>(null),data=useResource(JSON.stringify([range,basis]),s=>loadFunnel(me,range.from,range.to,s,basis)),labels=useResource(can(me,'account.self')?'report-stage-labels':null,s=>loadLabels('stages',s));
+  // قرار 4 Dec 2026: من غير تحديد صريح، الأساس الافتراضي «بتاريخ أول محادثة» (نفس أرقام الرئيسية).
+  const [range,setRange]=useState(defaultRange),[basis,setBasis]=useState<FunnelBasis>(initialBasis==='event_date'?'event_date':'first_conversation'),[openStage,setOpenStage]=useState<StageKey|null>(null),data=useResource(JSON.stringify([range,basis]),s=>loadFunnel(me,range.from,range.to,s,basis)),labels=useResource(can(me,'account.self')?'report-stage-labels':null,s=>loadLabels('stages',s));
   const dflt=defaultRange(),isDefaultRange=range.from===dflt.from&&range.to===dflt.to;
   const stageName=(key:StageKey)=>(labels.resource.status==='ready'?labels.resource.data.find(l=>l.key===key)?.label:undefined)??STAGE_DEFAULT_LABELS[key]??key;
   return <><header className="reports-panel-heading"><h3>مراحل التحويل</h3><p>{basis==='event_date'?'عدد الأسر المختلفة التي دخلت كل مرحلة خلال الفترة، بناءً على تاريخ الحدث (مش نفس أساس «أول محادثة» اللي في الرئيسية، فالأرقام ممكن تختلف).':'الأسر اللي أول محادثة ليها في الفترة، ووصلت لحد فين (بيحكم على الإعلانات).'}</p></header>

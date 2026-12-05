@@ -106,3 +106,19 @@ describe('finance correction routes', () => {
     expect(r.status).toBe(403);
   });
 });
+
+// QA 5 ديسمبر: الرسالة المفصّلة اللي المسار بيبعتها (اسم المصدر/اسم الموظف) كانت بتتبدل بنص القاموس العام
+// في errorBody، فالموظف كان بيشوف رسالة من غير الاسم. الرد لازم يطلع بالنص المفصّل العربي.
+describe('detailed Arabic business messages survive the API error body', () => {
+  it('a switched-off ledger source answers with an Arabic message naming the source', async () => {
+    const accts = (await env.DB.prepare('SELECT id FROM ledger_accounts WHERE active=1 AND is_cash_type=1 LIMIT 2').all<{ id: string }>()).results;
+    expect(accts.length).toBe(2);
+    await run("UPDATE financial_source_types SET active=0 WHERE code='account_transfer'");
+    const res = await req('POST', '/billing/ledger/transfers', 'owner', { transfer_id: ulid(), from_account_id: accts[0]!.id, to_account_id: accts[1]!.id, currency: 'EGP', amount: 100, posting_date: '2026-12-05' });
+    expect(res.status).toBe(409);
+    expect(res.json.error.reason).toBe('ledger_source_switched_off');
+    expect(res.json.error.message).toContain('تحويل بين حسابين');
+    expect(res.json.error.message).toContain('إعدادات الحسابات');
+    expect(res.json.error.message).toContain('مصادر دفتر الحسابات');
+  }, 60000);
+});

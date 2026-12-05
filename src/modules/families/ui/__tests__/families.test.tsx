@@ -7,6 +7,7 @@ import type { Me, Role } from '../../../../web/api';
 import { cairoDateTimeInput } from '../../../../web/format';
 import type { Label } from '../../../../web/labels';
 import { Families } from '../Families';
+import { PanelHost } from '../../../../web/shell/ControlPanel';
 import { buildFamilyBody, familyDraft } from '../FamilyForm';
 import { childChange, childDraft } from '../FamilyChildren';
 import { contactChange, contactDraft, removeContactChange } from '../FamilyContacts';
@@ -44,7 +45,8 @@ describe('families sales guards',()=>{
     });vi.stubGlobal('fetch',transport);
   });
   afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.restoreAllMocks();vi.unstubAllGlobals();});
-  const render=async(role:Role,initialId?:string)=>{await act(async()=>root.render(<Families me={me(role)} initialId={initialId}/>));};
+  // شريط التحكم بقى في الكور: البحث والفلاتر والندّافة بتترندر من PanelHost، فالصفحة لوحدها مش كفاية.
+  const render=async(role:Role,initialId?:string)=>{await act(async()=>root.render(<PanelHost page="families" args={{}} onNavigate={()=>{}}><Families me={me(role)} initialId={initialId}/></PanelHost>));};
   const button=(name:string)=>[...host.querySelectorAll('button')].find(b=>b.textContent===name);
   const click=async(name:string)=>{const b=button(name);expect(b).toBeDefined();await act(async()=>b!.click());};
   const requests=(method:string,path:string)=>transport.mock.calls.filter(c=>c[1]?.method===method&&new URL(String(c[0]),'https://example.invalid').pathname===path);
@@ -74,7 +76,7 @@ describe('families sales guards',()=>{
     await render('owner');
     const cell=host.querySelector('td[data-label="الأولوية"]');
     expect(cell).not.toBeNull();
-    expect(cell!.textContent).toBe('غير محددة');
+    expect(cell!.textContent).toBe('مش محددة');
   });
   it('Gemini 131: the الحالة cell is never empty — no flags says «بدون علامات»',async()=>{
     current={...current,family:{...current.family,contact_opt_out:false,out_of_market:false}};
@@ -167,7 +169,9 @@ describe('families sales guards',()=>{
     expect(answerChange('email','  ',labels.qualification_questions,a)).toBeNull();
   });
   it('loads_next_family_cursor',async()=>{
-    listCursor='fictional-cursor';await render('sales');await click('التالية');
+    listCursor='fictional-cursor';await render('sales');
+    // الندّافة انتقلت لشريط التحكم في الكور: زر السهم «الصفحة التالية».
+    await act(async()=>{host.querySelector<HTMLButtonElement>('button[aria-label="الصفحة التالية"]')!.click();});
     expect(requests('GET','/api/families').map(c=>new URL(String(c[0]),'https://example.invalid').searchParams.get('cursor'))).toEqual([null,'fictional-cursor']);
     expect(host.textContent).toContain('أسرة ثانية');expect(host.textContent).not.toContain('أسرة تجريبية');
     expect(host.textContent).toContain('الإجمالي بالفلتر الحالي: 2 أسرة.');
@@ -201,10 +205,11 @@ describe('families sales guards',()=>{
   });
   it('lost_list_uses_server_reasons_and_sales_scope',async()=>{
     await render('sales');await click('عملاء يحتاجون متابعة');expect(requests('GET','/api/families/lost')).toHaveLength(1);
-    const table=host.querySelector('table');expect(table?.textContent).toContain('المسؤول غير فعال');expect(table?.textContent).not.toContain('أسرة خارج النطاق');expect(table?.textContent).not.toContain('موعد متابعة فات');
+    const table=host.querySelector('table');expect(table?.textContent).toContain('المسؤول مش نشط');expect(table?.textContent).not.toContain('أسرة خارج النطاق');expect(table?.textContent).not.toContain('موعد متابعة فات');
   });
   it('renders_configured_labels_not_fixed_labels',async()=>{
-    await render('sales');expect(host.textContent).toContain('مرحلة مخصصة تجريبية');expect(host.textContent).toContain('مصدر مخصص تجريبي');
+    // عمود «المصدر» اتشال من القائمة (قرار الأب 4 Dec)، فالمصدر المخصص بيتأكد في صفحة الأسرة مش في الجدول.
+    await render('sales');expect(host.textContent).toContain('مرحلة مخصصة تجريبية');expect(host.querySelector('table')?.textContent).not.toContain('المصدر');
     await click('أسرة تجريبية');expect(host.textContent).toContain('مستوى تجريبي');expect(host.textContent).toContain('اعتراض تجريبي');
   });
   it('requires_review_after_uncertain_family_write',async()=>{

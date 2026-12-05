@@ -10,7 +10,8 @@ export interface UserRef {
 /** المستخدم ده موجود؟ (من غير أي بيانات حساسة). */
 export async function getUserRef(db: D1Database, id: string): Promise<UserRef | null> {
   const r = await db
-    .prepare('SELECT id, role, active FROM users WHERE id = ?1 AND deleted_at IS NULL')
+    // الدور الفعلي من role_key (المحاسب): العمود القديم role بيسجّل المحاسب coordinator، فقراءته لوحده بتخلي كود تاني يشوفه منسّق.
+    .prepare('SELECT id, COALESCE(role_key, role) AS role, active FROM users WHERE id = ?1 AND deleted_at IS NULL')
     .bind(id)
     .first<{ id: string; role: Role; active: number }>();
   return r ? { id: r.id, role: r.role, active: r.active === 1 } : null;
@@ -20,7 +21,7 @@ export async function getUserRef(db: D1Database, id: string): Promise<UserRef | 
 export const ACTIVE_USER_IDS_SQL = `SELECT id FROM users WHERE active = 1 AND deleted_at IS NULL`;
 
 /** شرط لـ tx.assert: المستخدم ?1 لسه نشط وبالدور ?2 وقت الـ commit (مثلًا ربط ملف مدرس بحساب — مهمة ٥). */
-export const ACTIVE_USER_WITH_ROLE_SQL = `SELECT 1 FROM users WHERE id = ?1 AND role = ?2 AND active = 1 AND deleted_at IS NULL`;
+export const ACTIVE_USER_WITH_ROLE_SQL = `SELECT 1 FROM users WHERE id = ?1 AND COALESCE(role_key, role) = ?2 AND active = 1 AND deleted_at IS NULL`;
 
 /**
  * قيمة رقمية من settings (المهل والحدود — CLAUDE.md §٣)، أو الافتراضي من الكود لو مش متظبطة أو مش رقم صحيح موجب.
